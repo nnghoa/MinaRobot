@@ -3,6 +3,8 @@ package com.mtc.minalilybridge
 import android.Manifest
 import android.app.Activity
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -16,21 +18,19 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.text.InputType
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
-import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 
 /**
- * Giao diện điều khiển gọn nhẹ tối ưu riêng cho màn hình 308x240 px của UBTECH Visbot.
+ * Bảng chọn 18 Gia sư AI & Điều khiển Robot Visbot (308x240)
+ * Tích hợp hoàn toàn với tài khoản Lily VIP qua MCP nội bộ (127.0.0.1:8765).
+ * Mặc định nhường 100% Mic cho từ khóa đánh thức mặc định của Lily.
  */
 class MainActivity : Activity() {
 
@@ -40,18 +40,16 @@ class MainActivity : Activity() {
     }
 
     private lateinit var tvStateBadge: TextView
-    private lateinit var tvDetail: TextView
-    private lateinit var tvLastTrigger: TextView
-    private lateinit var pbMicLevel: ProgressBar
-    private lateinit var btnToggle: Button
-    private lateinit var etKeywords: EditText
-    private lateinit var sensitivityButtons: List<Pair<Float, Button>>
+    private lateinit var tvActiveTutor: TextView
+    private lateinit var tvActiveSubtitle: TextView
+    private lateinit var cbEnableKws: CheckBox
+    private val tutorButtons = LinkedHashMap<String, Pair<TutorProfile, Button>>()
 
     private val uiHandler = Handler(Looper.getMainLooper())
-    private val meterRunnable = object : Runnable {
+    private val refreshRunnable = object : Runnable {
         override fun run() {
             refreshStatusViews()
-            uiHandler.postDelayed(this, 350L)
+            uiHandler.postDelayed(this, 1000L)
         }
     }
 
@@ -64,7 +62,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildCompactVisbotUi()
-        ensureRecordAudioPermissionAndStart()
+        ensureBridgeRunning()
     }
 
     override fun onResume() {
@@ -76,14 +74,13 @@ class MainActivity : Activity() {
         } else {
             registerReceiver(uiReceiver, filter)
         }
-        loadKeywordsEditor()
         refreshStatusViews()
-        uiHandler.post(meterRunnable)
+        uiHandler.post(refreshRunnable)
     }
 
     override fun onPause() {
         isInForeground = false
-        uiHandler.removeCallbacks(meterRunnable)
+        uiHandler.removeCallbacks(refreshRunnable)
         try {
             unregisterReceiver(uiReceiver)
         } catch (_: Throwable) {
@@ -91,16 +88,18 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
-    private fun ensureRecordAudioPermissionAndStart() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 101)
-            return
-        }
+    private fun ensureBridgeRunning() {
         val prefs = getSharedPreferences(MinaBridgeService.PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(MinaBridgeService.KEY_ENABLED, true)) {
+        if (prefs.getBoolean(MinaBridgeService.KEY_ENABLED, false)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+                return
+            }
             sendServiceAction(MinaBridgeService.ACTION_START_LISTENING)
+        } else {
+            sendServiceAction(MinaBridgeService.ACTION_APPLY_ROTATION_LOCK)
         }
     }
 
@@ -112,6 +111,10 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 101 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             sendServiceAction(MinaBridgeService.ACTION_START_LISTENING)
+        } else if (requestCode == 101) {
+            getSharedPreferences(MinaBridgeService.PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putBoolean(MinaBridgeService.KEY_ENABLED, false).apply()
+            cbEnableKws.isChecked = false
         }
     }
 
@@ -128,144 +131,190 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun openLilyApp() {
+        try {
+            val launch = packageManager.getLaunchIntentForPackage(MinaBridgeService.LILY_PKG)
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(launch)
+            } else {
+                Toast.makeText(this, "Không tìm thấy app Lily", Toast.LENGTH_SHORT).show()
+            }
+        } catch (e: Throwable) {
+            Toast.makeText(this, "Lỗi mở Lily: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun copyText(label: String, text: String) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+        Toast.makeText(this, "Đã sao chép: $text", Toast.LENGTH_SHORT).show()
+    }
+
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt().coerceAtLeast(1)
 
-    private fun roundedBg(fillColor: Int, strokeColor: Int = Color.TRANSPARENT, radiusDp: Int = 8): GradientDrawable {
+    private fun roundedBg(fillColor: Int, strokeColor: Int = Color.TRANSPARENT, strokeDp: Int = 1, radiusDp: Int = 7): GradientDrawable {
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(radiusDp).toFloat()
             setColor(fillColor)
             if (strokeColor != Color.TRANSPARENT) {
-                setStroke(dp(1), strokeColor)
+                setStroke(dp(strokeDp), strokeColor)
             }
         }
     }
 
     private fun buildCompactVisbotUi() {
+        val prefs = getSharedPreferences(MinaBridgeService.PREFS_NAME, Context.MODE_PRIVATE)
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#F5F7FA"))
+            setBackgroundColor(Color.parseColor("#0F172A"))
             isFillViewport = true
         }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            isFocusable = true
-            isFocusableInTouchMode = true
-            setPadding(dp(8), dp(6), dp(8), dp(10))
+            setPadding(dp(7), dp(6), dp(7), dp(10))
         }
 
-        // 1. Tiêu đề + Huy hiệu trạng thái trực tiếp
+        // 1. Huy hiệu trạng thái
         tvStateBadge = TextView(this).apply {
-            text = "MINA BRIDGE -> LILY VIP"
-            textSize = 12f
+            text = "● LILY MẶC ĐỊNH • 18 GIA SƯ & MCP SẴN SÀNG"
+            textSize = 10.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-            background = roundedBg(Color.parseColor("#16A34A"))
+            setPadding(dp(6), dp(5), dp(6), dp(5))
+            background = roundedBg(Color.parseColor("#15803D"), radiusDp = 6)
         }
         root.addView(tvStateBadge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        // 2. Hộp trạng thái chi tiết + Thanh âm lượng Mic
-        val cardStatus = LinearLayout(this).apply {
+        // 2. Thẻ Gia sư đang chọn + Nút mở Lily nhanh
+        val activeCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(8), dp(6), dp(8), dp(6))
-            background = roundedBg(Color.WHITE, Color.parseColor("#CBD5E1"))
+            background = roundedBg(Color.parseColor("#1E293B"), Color.parseColor("#334155"), radiusDp = 7)
         }
 
-        tvDetail = TextView(this).apply {
-            text = "Đang khởi tạo..."
-            textSize = 11f
-            setTextColor(Color.parseColor("#0F172A"))
+        tvActiveTutor = TextView(this).apply {
+            text = "Đang chọn: Trợ lý chính"
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#38BDF8"))
         }
-        cardStatus.addView(tvDetail)
+        activeCard.addView(tvActiveTutor)
 
-        pbMicLevel = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 8000
-            progress = 0
+        tvActiveSubtitle = TextView(this).apply {
+            text = "Mic nhường 100% cho Lily VIP • MCP 127.0.0.1:8765"
+            textSize = 9.5f
+            setTextColor(Color.parseColor("#CBD5E1"))
         }
-        cardStatus.addView(
-            pbMicLevel,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(8)).apply {
-                topMargin = dp(4)
-                bottomMargin = dp(4)
-            }
-        )
+        activeCard.addView(tvActiveSubtitle)
 
-        tvLastTrigger = TextView(this).apply {
-            text = "Lượt gọi gần nhất: Chưa có"
+        val rowQuick = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val btnOpenLily = Button(this).apply {
+            text = "MỞ LILY VIP"
             textSize = 10f
-            setTextColor(Color.parseColor("#475569"))
-        }
-        cardStatus.addView(tvLastTrigger)
-
-        root.addView(
-            cardStatus,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(6)
-            }
-        )
-
-        // 3. Hàng nút chính: Bật/Tắt nghe & Gọi thử Lily ngay
-        val rowActions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-
-        btnToggle = Button(this).apply {
-            text = "TẠM DỪNG"
-            textSize = 10.5f
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = roundedBg(Color.parseColor("#2563EB"), radiusDp = 6)
-            setOnClickListener {
-                val prefs = getSharedPreferences(MinaBridgeService.PREFS_NAME, Context.MODE_PRIVATE)
-                val currentlyOn = prefs.getBoolean(MinaBridgeService.KEY_ENABLED, true) &&
-                    MinaBridgeService.currentState != MinaBridgeService.STATE_PAUSED
-                if (currentlyOn) {
-                    sendServiceAction(MinaBridgeService.ACTION_PAUSE_LISTENING)
-                } else {
-                    sendServiceAction(MinaBridgeService.ACTION_START_LISTENING)
-                }
-            }
-        }
-        rowActions.addView(
-            btnToggle,
-            LinearLayout.LayoutParams(0, dp(36), 1f).apply { rightMargin = dp(4) }
-        )
-
-        val btnWakeNow = Button(this).apply {
-            text = "GỌI LILY VIP NGAY"
-            textSize = 10.5f
+            typeface = Typeface.DEFAULT_BOLD
             isAllCaps = false
             setTextColor(Color.WHITE)
             background = roundedBg(Color.parseColor("#0D9488"), radiusDp = 6)
-            setOnClickListener {
-                sendServiceAction(MinaBridgeService.ACTION_WAKE_LILY_NOW)
-            }
+            setOnClickListener { openLilyApp() }
         }
-        rowActions.addView(
-            btnWakeNow,
-            LinearLayout.LayoutParams(0, dp(36), 1.15f)
-        )
+        rowQuick.addView(btnOpenLily, LinearLayout.LayoutParams(0, dp(32), 1.15f).apply { rightMargin = dp(4) })
 
-        root.addView(
-            rowActions,
+        val btnCopyTutorUrl = Button(this).apply {
+            text = "COPY URL GIA SƯ"
+            textSize = 9.5f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = roundedBg(Color.parseColor("#2563EB"), radiusDp = 6)
+            setOnClickListener { copyText("LilyTutorMCP", "http://127.0.0.1:${MinaLocalMcpServer.PORT}/tutor") }
+        }
+        rowQuick.addView(btnCopyTutorUrl, LinearLayout.LayoutParams(0, dp(32), 1f))
+
+        activeCard.addView(
+            rowQuick,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(6)
+                topMargin = dp(5)
+            }
+        )
+        root.addView(
+            activeCard,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(5)
             }
         )
 
-        // 3b. Bảng điều khiển nhanh Bánh xe & Gật đầu (UBTECH ROSA)
-        val tvMotorLabel = TextView(this).apply {
-            text = "Điều khiển Bánh xe & Đầu (ROSA):"
+        // 3. Lưới chọn nhanh 18 Gia sư & Chuyên gia (3 cột x 6 hàng)
+        val tvTutorHeader = TextView(this).apply {
+            text = "Chọn nhanh 18 Gia sư AI (chạy qua Lily VIP):"
             textSize = 10.5f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#1E293B"))
+            setTextColor(Color.parseColor("#F8FAFC"))
+        }
+        root.addView(
+            tvTutorHeader,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(7)
+                bottomMargin = dp(3)
+            }
+        )
+
+        tutorButtons.clear()
+        val tutors = MinaTutorCatalog.all
+        val cols = 3
+        var idx = 0
+        while (idx < tutors.size) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (c in 0 until cols) {
+                if (idx < tutors.size) {
+                    val t = tutors[idx]
+                    val btn = Button(this).apply {
+                        text = t.shortName
+                        textSize = 9.5f
+                        isAllCaps = false
+                        maxLines = 1
+                        setPadding(dp(2), dp(2), dp(2), dp(2))
+                        setTextColor(Color.WHITE)
+                        setOnClickListener {
+                            MinaTutorCatalog.setActive(this@MainActivity, t.id)
+                            sendServiceAction(MinaBridgeService.ACTION_APPLY_ROTATION_LOCK)
+                            refreshStatusViews()
+                            Toast.makeText(this@MainActivity, "Đã chọn: ${t.name}", Toast.LENGTH_SHORT).show()
+                            if (prefs.getBoolean(MinaBridgeService.KEY_AUTO_OPEN_LILY_ON_TUTOR, true)) {
+                                openLilyApp()
+                            }
+                        }
+                    }
+                    tutorButtons[t.id] = Pair(t, btn)
+                    row.addView(
+                        btn,
+                        LinearLayout.LayoutParams(0, dp(32), 1f).apply {
+                            if (c < cols - 1) rightMargin = dp(4)
+                        }
+                    )
+                    idx++
+                }
+            }
+            root.addView(
+                row,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(4)
+                }
+            )
+        }
+
+        // 4. Bảng điều khiển nhanh Bánh xe & Đầu (ROSA)
+        val tvMotorLabel = TextView(this).apply {
+            text = "Điều khiển Bánh xe & Đầu Visbot (ROSA):"
+            textSize = 10.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#F8FAFC"))
         }
         root.addView(
             tvMotorLabel,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(8)
+                topMargin = dp(6)
             }
         )
 
@@ -287,11 +336,11 @@ class MainActivity : Activity() {
             Triple("Trái", "#0369A1") { sendServiceAction(MinaBridgeService.ACTION_MOTOR_CMD, move = "turn_left", durationMs = 900L) },
             Triple("Phải", "#0369A1") { sendServiceAction(MinaBridgeService.ACTION_MOTOR_CMD, move = "turn_right", durationMs = 900L) }
         )
-        for ((idx, itm) in motorRow1Items.withIndex()) {
+        for ((i, itm) in motorRow1Items.withIndex()) {
             rowMotor1.addView(
                 motorBtn(itm.first, itm.second, itm.third),
-                LinearLayout.LayoutParams(0, dp(32), 1f).apply {
-                    if (idx < motorRow1Items.size - 1) rightMargin = dp(4)
+                LinearLayout.LayoutParams(0, dp(30), 1f).apply {
+                    if (i < motorRow1Items.size - 1) rightMargin = dp(4)
                 }
             )
         }
@@ -308,11 +357,11 @@ class MainActivity : Activity() {
             Triple("Nhảy múa", "#9333EA") { sendServiceAction(MinaBridgeService.ACTION_MOTOR_CMD, move = "dance") },
             Triple("Dừng", "#DC2626") { sendServiceAction(MinaBridgeService.ACTION_MOTOR_CMD, move = "stop") }
         )
-        for ((idx, itm) in motorRow2Items.withIndex()) {
+        for ((i, itm) in motorRow2Items.withIndex()) {
             rowMotor2.addView(
                 motorBtn(itm.first, itm.second, itm.third),
-                LinearLayout.LayoutParams(0, dp(32), 1f).apply {
-                    if (idx < motorRow2Items.size - 1) rightMargin = dp(4)
+                LinearLayout.LayoutParams(0, dp(30), 1f).apply {
+                    if (i < motorRow2Items.size - 1) rightMargin = dp(4)
                 }
             )
         }
@@ -323,86 +372,36 @@ class MainActivity : Activity() {
             }
         )
 
-        // 4. Chọn độ nhạy nhận diện từ khóa
-        val tvSensLabel = TextView(this).apply {
-            text = "Độ nhạy câu gọi \"Mina ơi\":"
-            textSize = 10.5f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#1E293B"))
+        // 5. Cài đặt gọn
+        val cbAutoOpenLily = CheckBox(this).apply {
+            text = "Tự mở Lily VIP sau khi chọn Gia sư"
+            textSize = 10f
+            setTextColor(Color.parseColor("#E2E8F0"))
+            isChecked = prefs.getBoolean(MinaBridgeService.KEY_AUTO_OPEN_LILY_ON_TUTOR, true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean(MinaBridgeService.KEY_AUTO_OPEN_LILY_ON_TUTOR, checked).apply()
+            }
         }
-        root.addView(
-            tvSensLabel,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(8)
-            }
-        )
+        root.addView(cbAutoOpenLily, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(6)
+        })
 
-        val rowSens = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val presets = listOf(
-            Triple(0.10f, "Rất nhạy", "0.10"),
-            Triple(0.13f, "Chuẩn", "0.13"),
-            Triple(0.22f, "Chống ồn", "0.22")
-        )
-        val btnList = mutableListOf<Pair<Float, Button>>()
-        for ((idx, item) in presets.withIndex()) {
-            val b = Button(this).apply {
-                text = "${item.second} (${item.third})"
-                textSize = 9.5f
-                isAllCaps = false
-                setOnClickListener {
-                    getSharedPreferences(MinaBridgeService.PREFS_NAME, Context.MODE_PRIVATE)
-                        .edit()
-                        .putFloat(MinaBridgeService.KEY_THRESHOLD, item.first)
-                        .apply()
-                    sendServiceAction(MinaBridgeService.ACTION_RELOAD_CONFIG)
-                    updateSensitivityButtonStyles()
-                    Toast.makeText(this@MainActivity, "Đã đặt ngưỡng: ${item.second}", Toast.LENGTH_SHORT).show()
-                }
-            }
-            btnList.add(Pair(item.first, b))
-            rowSens.addView(
-                b,
-                LinearLayout.LayoutParams(0, dp(32), 1f).apply {
-                    if (idx < presets.size - 1) rightMargin = dp(4)
-                }
-            )
-        }
-        sensitivityButtons = btnList
-        updateSensitivityButtonStyles()
-        root.addView(
-            rowSens,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(3)
-            }
-        )
-
-        // 5. Tùy chọn khóa màn hình ngang 308x240, khởi động cùng Robot & Tiếng báo "Ting"
-        val prefs = getSharedPreferences(MinaBridgeService.PREFS_NAME, Context.MODE_PRIVATE)
         val cbLockLandscape = CheckBox(this).apply {
-            text = "Khóa cố định màn hình ngang 308×240 (chống xoay dọc)"
-            textSize = 10.5f
+            text = "Khóa cố định màn hình ngang 308×240"
+            textSize = 10f
+            setTextColor(Color.parseColor("#E2E8F0"))
             isChecked = prefs.getBoolean(MinaBridgeService.KEY_LOCK_LANDSCAPE, true)
             setOnCheckedChangeListener { _, checked ->
                 prefs.edit().putBoolean(MinaBridgeService.KEY_LOCK_LANDSCAPE, checked).apply()
                 if (checked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                     if (!Settings.System.canWrite(this@MainActivity)) {
                         try {
-                            startActivity(
-                                Intent(
-                                    Settings.ACTION_MANAGE_WRITE_SETTINGS,
-                                    Uri.parse("package:$packageName")
-                                )
-                            )
+                            startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
                         } catch (_: Throwable) {
                         }
                     } else if (!Settings.canDrawOverlays(this@MainActivity)) {
                         try {
-                            startActivity(
-                                Intent(
-                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                    Uri.parse("package:$packageName")
-                                )
-                            )
+                            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                         } catch (_: Throwable) {
                         }
                     }
@@ -413,8 +412,9 @@ class MainActivity : Activity() {
         root.addView(cbLockLandscape)
 
         val cbAutoBoot = CheckBox(this).apply {
-            text = "Tự chạy ngầm khi bật nguồn Robot"
-            textSize = 10.5f
+            text = "Tự chạy MCP 18 Gia sư khi bật nguồn Robot"
+            textSize = 10f
+            setTextColor(Color.parseColor("#E2E8F0"))
             isChecked = prefs.getBoolean(MinaBridgeService.KEY_AUTO_BOOT, true)
             setOnCheckedChangeListener { _, checked ->
                 prefs.edit().putBoolean(MinaBridgeService.KEY_AUTO_BOOT, checked).apply()
@@ -422,85 +422,37 @@ class MainActivity : Activity() {
         }
         root.addView(cbAutoBoot)
 
-        val cbBeep = CheckBox(this).apply {
-            text = "Phát tiếng 'Ting' nhẹ khi nghe \"Mina ơi\""
-            textSize = 10.5f
-            isChecked = prefs.getBoolean(MinaBridgeService.KEY_PLAY_BEEP, true)
-            setOnCheckedChangeListener { _, checked ->
-                prefs.edit().putBoolean(MinaBridgeService.KEY_PLAY_BEEP, checked).apply()
-            }
-        }
-        root.addView(cbBeep)
-
-        val cbNod = CheckBox(this).apply {
-            text = "Tự động gật đầu chào khi nghe gọi \"Mina\""
-            textSize = 10.5f
-            isChecked = prefs.getBoolean(MinaBridgeService.KEY_NOD_ON_WAKE, true)
-            setOnCheckedChangeListener { _, checked ->
-                prefs.edit().putBoolean(MinaBridgeService.KEY_NOD_ON_WAKE, checked).apply()
-            }
-        }
-        root.addView(cbNod)
-
-        // 6. Trình sửa nhanh file keywords.txt (Open-Vocabulary Phonemes)
-        val tvKwLabel = TextView(this).apply {
-            text = "Từ khóa đánh thức (keywords.txt):"
-            textSize = 10.5f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#1E293B"))
-        }
-        root.addView(
-            tvKwLabel,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(6)
-            }
-        )
-
-        etKeywords = EditText(this).apply {
-            textSize = 9.5f
-            typeface = Typeface.MONOSPACE
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            minLines = 4
-            maxLines = 7
-            gravity = Gravity.TOP or Gravity.START
-            setPadding(dp(6), dp(6), dp(6), dp(6))
-            background = roundedBg(Color.WHITE, Color.parseColor("#94A3B8"), radiusDp = 6)
-        }
-        root.addView(
-            etKeywords,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(3)
-            }
-        )
-
-        val btnSaveKw = Button(this).apply {
-            text = "Lưu từ khóa & Nạp lại Sherpa-ONNX"
+        cbEnableKws = CheckBox(this).apply {
+            text = "Bật thêm từ khóa phụ \"Mina ơi\" (Tắt = dùng mặc định Lily)"
             textSize = 10f
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = roundedBg(Color.parseColor("#4F46E5"), radiusDp = 6)
-            setOnClickListener {
-                val content = etKeywords.text.toString().trim()
-                if (content.isNotEmpty()) {
-                    MinaBridgeService.getKeywordsFile(this@MainActivity).writeText(content + "\n", Charsets.UTF_8)
-                    sendServiceAction(MinaBridgeService.ACTION_RELOAD_CONFIG)
-                    Toast.makeText(this@MainActivity, "Đã cập nhật keywords.txt!", Toast.LENGTH_SHORT).show()
+            setTextColor(Color.parseColor("#94A3B8"))
+            isChecked = prefs.getBoolean(MinaBridgeService.KEY_ENABLED, false)
+            setOnCheckedChangeListener { _, checked ->
+                if (checked) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                        checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+                    } else {
+                        sendServiceAction(MinaBridgeService.ACTION_START_LISTENING)
+                    }
+                } else {
+                    sendServiceAction(MinaBridgeService.ACTION_PAUSE_LISTENING)
                 }
+                refreshStatusViews()
             }
         }
-        root.addView(
-            btnSaveKw,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)).apply {
-                topMargin = dp(4)
-            }
-        )
+        root.addView(cbEnableKws)
 
-        // 7. Chân trang hiển thị cổng MCP nội bộ
+        // 6. Chân trang địa chỉ MCP gắn vào Lily
         val tvMcpInfo = TextView(this).apply {
-            text = "Cổng MCP nội bộ: http://127.0.0.1:${MinaLocalMcpServer.PORT}/mcp\n(Sherpa-ONNX 32-bit armeabi-v7a | 1 Thread | Auto Mic Hand-off)"
-            textSize = 9.5f
-            setTextColor(Color.parseColor("#64748B"))
-            setPadding(dp(2), dp(8), dp(2), dp(4))
+            text = "Link MCP (Truy vấn) trong Lily:\n" +
+                "• 18 Gia sư: http://127.0.0.1:${MinaLocalMcpServer.PORT}/tutor\n" +
+                "• Robot ROSA: http://127.0.0.1:${MinaLocalMcpServer.PORT}/robot\n" +
+                "• JSON-RPC: http://127.0.0.1:${MinaLocalMcpServer.PORT}/mcp"
+            textSize = 9f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(dp(2), dp(6), dp(2), dp(4))
         }
         root.addView(tvMcpInfo)
 
@@ -508,62 +460,37 @@ class MainActivity : Activity() {
         setContentView(scroll)
     }
 
-    private fun updateSensitivityButtonStyles() {
-        val cur = getSharedPreferences(MinaBridgeService.PREFS_NAME, Context.MODE_PRIVATE)
-            .getFloat(MinaBridgeService.KEY_THRESHOLD, 0.13f)
-        for ((thr, btn) in sensitivityButtons) {
-            val active = kotlin.math.abs(cur - thr) < 0.01f
-            btn.setTextColor(if (active) Color.WHITE else Color.parseColor("#1E293B"))
-            btn.background = roundedBg(
-                if (active) Color.parseColor("#2563EB") else Color.parseColor("#E2E8F0"),
-                radiusDp = 6
-            )
-        }
-    }
-
-    private fun loadKeywordsEditor() {
-        try {
-            val kwFile = MinaBridgeService.getKeywordsFile(this)
-            if (kwFile.exists()) {
-                etKeywords.setText(kwFile.readText(Charsets.UTF_8))
-            } else {
-                val txt = assets.open("models/kws/keywords.txt").bufferedReader(Charsets.UTF_8).use { it.readText() }
-                etKeywords.setText(txt)
-            }
-        } catch (_: Throwable) {
-        }
-    }
-
     private fun refreshStatusViews() {
-        val st = MinaBridgeService.currentState
-        tvDetail.text = MinaBridgeService.statusDetail
-        tvLastTrigger.text = "Gần nhất: ${MinaBridgeService.lastTriggerInfo}"
-        pbMicLevel.progress = MinaBridgeService.lastPeakLevel.coerceIn(0, 8000)
+        val active = MinaTutorCatalog.getActive(this)
+        val prefs = getSharedPreferences(MinaBridgeService.PREFS_NAME, Context.MODE_PRIVATE)
+        val kwsOn = prefs.getBoolean(MinaBridgeService.KEY_ENABLED, false)
 
-        when (st) {
-            MinaBridgeService.STATE_LISTENING -> {
-                tvStateBadge.text = "● ĐANG NGHE \"MINA ƠI\" (OFFLINE)"
-                tvStateBadge.background = roundedBg(Color.parseColor("#16A34A"))
-                btnToggle.text = "TẠM DỪNG NGHE"
-                btnToggle.background = roundedBg(Color.parseColor("#DC2626"), radiusDp = 6)
-            }
-            MinaBridgeService.STATE_YIELDED -> {
-                tvStateBadge.text = "⇄ ĐANG NHƯỜNG MIC CHO LILY VIP"
-                tvStateBadge.background = roundedBg(Color.parseColor("#0284C7"))
-                btnToggle.text = "TẠM DỪNG NGHE"
-                btnToggle.background = roundedBg(Color.parseColor("#DC2626"), radiusDp = 6)
-            }
-            MinaBridgeService.STATE_ERROR -> {
-                tvStateBadge.text = "⚠ LỖI CẦU NỐI"
-                tvStateBadge.background = roundedBg(Color.parseColor("#DC2626"))
-                btnToggle.text = "THỬ BẬT LẠI"
-                btnToggle.background = roundedBg(Color.parseColor("#16A34A"), radiusDp = 6)
-            }
-            else -> {
-                tvStateBadge.text = "⏸ ĐANG TẠM DỪNG"
-                tvStateBadge.background = roundedBg(Color.parseColor("#64748B"))
-                btnToggle.text = "BẬT NGHE \"MINA ƠI\""
-                btnToggle.background = roundedBg(Color.parseColor("#16A34A"), radiusDp = 6)
+        tvActiveTutor.text = "Đang chọn: ${active.name}"
+        tvActiveSubtitle.text = "${active.subtitle} • ${if (kwsOn) "Đang nghe từ khóa phụ" else "Mic nhường 100% cho Lily"}"
+
+        if (!kwsOn) {
+            tvStateBadge.text = "● CHẾ ĐỘ LILY MẶC ĐỊNH • MCP 18 GIA SƯ ONLINE"
+            tvStateBadge.background = roundedBg(Color.parseColor("#15803D"), radiusDp = 6)
+        } else if (MinaBridgeService.currentState == MinaBridgeService.STATE_LISTENING) {
+            tvStateBadge.text = "● ĐANG NGHE TỪ KHÓA PHỤ \"MINA ƠI\""
+            tvStateBadge.background = roundedBg(Color.parseColor("#2563EB"), radiusDp = 6)
+        } else {
+            tvStateBadge.text = "⇄ ĐANG NHƯỜNG MIC CHO LILY VIP"
+            tvStateBadge.background = roundedBg(Color.parseColor("#0284C7"), radiusDp = 6)
+        }
+
+        for ((id, pair) in tutorButtons) {
+            val (profile, btn) = pair
+            val isSelected = (id == active.id)
+            val baseColor = Color.parseColor(profile.colorHex)
+            if (isSelected) {
+                btn.background = roundedBg(baseColor, Color.WHITE, strokeDp = 2, radiusDp = 6)
+                btn.typeface = Typeface.DEFAULT_BOLD
+                btn.alpha = 1.0f
+            } else {
+                btn.background = roundedBg(Color.parseColor("#1E293B"), baseColor, strokeDp = 1, radiusDp = 6)
+                btn.typeface = Typeface.DEFAULT
+                btn.alpha = 0.92f
             }
         }
     }

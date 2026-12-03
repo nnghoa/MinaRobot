@@ -60,6 +60,8 @@ class MinaBridgeService : Service() {
         const val KEY_MIC_ROUTE = "mic_route"
         const val KEY_SW_GAIN_X10 = "sw_gain_x10"
         const val KEY_KW_SCHEMA_VER = "kw_schema_ver"
+        const val KEY_KWS_MIGRATED_V11 = "kws_default_off_v11"
+        const val KEY_AUTO_OPEN_LILY_ON_TUTOR = "auto_open_lily_on_tutor"
 
         const val ACTION_START_LISTENING = "com.mtc.mina_lily_bridge.START_LISTENING"
         const val ACTION_PAUSE_LISTENING = "com.mtc.mina_lily_bridge.PAUSE_LISTENING"
@@ -226,10 +228,19 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
         mcpServer = MinaLocalMcpServer(applicationContext).also { it.start() }
 
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_ENABLED, true)) {
+        if (!prefs.getBoolean(KEY_KWS_MIGRATED_V11, false)) {
+            // v1.1.0: Nhường hoàn toàn Mic cho từ khóa đánh thức mặc định của Lily VIP
+            prefs.edit()
+                .putBoolean(KEY_ENABLED, false)
+                .putBoolean(KEY_KWS_MIGRATED_V11, true)
+                .apply()
+            Log.i(TAG, "Migrated to v1.1.0 Lily-default mode: offline Mina KWS disabled, Mic 100% yielded to Lily")
+        }
+        if (prefs.getBoolean(KEY_ENABLED, false)) {
             startWorkerIfNeeded()
         } else {
-            updateState(STATE_PAUSED, "Đang tạm dừng nghe từ khóa")
+            val active = MinaTutorCatalog.getActive(applicationContext)
+            updateState(STATE_PAUSED, "Chế độ Lily mặc định (Mic nhường 100%) • Gia sư: ${active.shortName}")
         }
     }
 
@@ -239,11 +250,16 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
         when (intent?.action) {
             ACTION_APPLY_ROTATION_LOCK -> {
                 applyRotationLockPolicy()
+                if (!prefs.getBoolean(KEY_ENABLED, false)) {
+                    val active = MinaTutorCatalog.getActive(applicationContext)
+                    updateState(STATE_PAUSED, "Chế độ Lily mặc định (Mic nhường 100%) • Gia sư: ${active.shortName}")
+                }
             }
             ACTION_PAUSE_LISTENING -> {
                 prefs.edit().putBoolean(KEY_ENABLED, false).apply()
                 stopWorker()
-                updateState(STATE_PAUSED, "Đã tạm dừng nghe (Mic nhường hoàn toàn)")
+                val active = MinaTutorCatalog.getActive(applicationContext)
+                updateState(STATE_PAUSED, "Chế độ Lily mặc định (Mic nhường 100%) • Gia sư: ${active.shortName}")
             }
             ACTION_START_LISTENING -> {
                 prefs.edit().putBoolean(KEY_ENABLED, true).apply()
@@ -252,7 +268,7 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
             }
             ACTION_RELOAD_CONFIG -> {
                 reloadRequested.set(true)
-                if (prefs.getBoolean(KEY_ENABLED, true)) {
+                if (prefs.getBoolean(KEY_ENABLED, false)) {
                     startWorkerIfNeeded()
                 }
             }
@@ -284,8 +300,11 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
                 }
             }
             else -> {
-                if (prefs.getBoolean(KEY_ENABLED, true)) {
+                if (prefs.getBoolean(KEY_ENABLED, false)) {
                     startWorkerIfNeeded()
+                } else {
+                    val active = MinaTutorCatalog.getActive(applicationContext)
+                    updateState(STATE_PAUSED, "Chế độ Lily mặc định (Mic nhường 100%) • Gia sư: ${active.shortName}")
                 }
             }
         }

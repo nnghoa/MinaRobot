@@ -59,6 +59,10 @@ class MinaLocalMcpServer(private val appContext: Context) {
     var currentRadioTitle: String = ""
         private set
 
+    @Volatile
+    var lastHttpRequest: String = "Chưa có yêu cầu nào"
+        private set
+
     fun start() {
         if (running.getAndSet(true)) return
         Thread({
@@ -154,9 +158,54 @@ class MinaLocalMcpServer(private val appContext: Context) {
                 return
             }
 
+            val route = path.substringBefore("?")
+            val q = parseQuery(path.substringAfter("?", ""))
+            val bodyStr = if (contentLength > 0) {
+                val bodyChars = CharArray(contentLength.coerceIn(0, 262144))
+                var totalRead = 0
+                while (totalRead < bodyChars.size) {
+                    val n = reader.read(bodyChars, totalRead, bodyChars.size - totalRead)
+                    if (n <= 0) break
+                    totalRead += n
+                }
+                String(bodyChars, 0, totalRead).trim()
+            } else {
+                ""
+            }
+
+            if (route != "/" && route != "/audio_diag") {
+                lastHttpRequest = "$method $path" + if (bodyStr.isNotEmpty()) " | body=${bodyStr.take(120)}" else ""
+                Log.i(TAG, "HTTP $lastHttpRequest")
+            }
+
+            // 1. Endpoint HTTP Truy vấn / RSS cho Lily v3.1.2 (18 Gia sư & Điều khiển Robot)
+            if (route == "/tutor" || route.startsWith("/tutor/")) {
+                val pathSlug = if (route.startsWith("/tutor/")) {
+                    URLDecoder.decode(route.removePrefix("/tutor/"), "UTF-8").trim('/')
+                } else ""
+                val replyText = handleHttpTutorQuery(pathSlug, q, bodyStr)
+                writeHttpResponse(out, 200, "text/plain; charset=utf-8", replyText)
+                return
+            }
+            if (route == "/tutors") {
+                val active = MinaTutorCatalog.getActive(appContext)
+                writeHttpResponse(out, 200, "text/plain; charset=utf-8", MinaTutorCatalog.buildDirectoryText(active.id))
+                return
+            }
+            if (route == "/tutor.rss" || route == "/rss") {
+                writeHttpResponse(out, 200, "application/rss+xml; charset=utf-8", buildTutorRssXml())
+                return
+            }
+            if (route == "/robot" || route.startsWith("/robot/")) {
+                val pathCmd = if (route.startsWith("/robot/")) {
+                    URLDecoder.decode(route.removePrefix("/robot/"), "UTF-8").trim('/')
+                } else ""
+                val replyText = handleHttpRobotQuery(pathCmd, q, bodyStr)
+                writeHttpResponse(out, 200, "text/plain; charset=utf-8", replyText)
+                return
+            }
+
             if (method == "GET") {
-                val route = path.substringBefore("?")
-                val q = parseQuery(path.substringAfter("?", ""))
                 when (route) {
                     "/audio_diag" -> {
                         val report = runAudioDiagnostics(q["keep_yield"] == "1")
@@ -179,15 +228,21 @@ class MinaLocalMcpServer(private val appContext: Context) {
                         return
                     }
                     else -> {
+                        val activeTutor = MinaTutorCatalog.getActive(appContext)
                         val info = JSONObject()
                             .put("status", "ok")
                             .put("service", "MinaLilyBridge")
-                            .put("version", "1.0.6")
+                            .put("version", "1.1.0")
                             .put("mcpEndpoint", "http://127.0.0.1:$PORT/mcp")
+                            .put("tutorEndpoint", "http://127.0.0.1:$PORT/tutor")
+                            .put("robotEndpoint", "http://127.0.0.1:$PORT/robot")
+                            .put("activeTutorId", activeTutor.id)
+                            .put("activeTutorName", activeTutor.name)
                             .put("state", MinaBridgeService.currentState)
                             .put("detail", MinaBridgeService.statusDetail)
                             .put("lastPeak", MinaBridgeService.lastPeakLevel)
                             .put("lastTrigger", MinaBridgeService.lastTriggerInfo)
+                            .put("lastHttpRequest", lastHttpRequest)
                             .put("radioPlaying", currentRadioTitle)
                         writeHttpResponse(out, 200, "application/json; charset=utf-8", info.toString())
                         return
@@ -195,15 +250,7 @@ class MinaLocalMcpServer(private val appContext: Context) {
                 }
             }
 
-            val bodyChars = CharArray(contentLength.coerceIn(0, 262144))
-            var totalRead = 0
-            while (totalRead < bodyChars.size) {
-                val n = reader.read(bodyChars, totalRead, bodyChars.size - totalRead)
-                if (n <= 0) break
-                totalRead += n
-            }
-            val bodyStr = String(bodyChars, 0, totalRead).trim()
-            if (bodyStr.isEmpty() || !path.startsWith("/mcp")) {
+            if (bodyStr.isEmpty() || !route.startsWith("/mcp")) {
                 writeHttpResponse(out, 400, "application/json", """{"error":"Invalid MCP request"}""")
                 return
             }
@@ -216,6 +263,142 @@ class MinaLocalMcpServer(private val appContext: Context) {
                 writeHttpResponse(out, 200, "application/json; charset=utf-8", reply.toString())
             }
         }
+    }
+
+    private fun extractQueryParam(q: Map<String, String>, bodyStr: String, preferredKeys: List<String>): String {
+        for (k in preferredKeys) {
+            q[k]?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        }
+        q.values.firstOrNull { it.isNotBlank() }?.trim()?.let { return it }
+        if (bodyStr.isNotEmpty()) {
+            try {
+                val obj = JSONObject(bodyStr)
+                for (k in preferredKeys) {
+                    obj.optString(k, "").trim().takeIf { it.isNotEmpty() }?.let { return it }
+                }
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val v = obj.optString(keys.next(), "").trim()
+                    if (v.isNotEmpty()) return v
+                }
+            } catch (_: Throwable) {
+                if (!bodyStr.startsWith("{")) return bodyStr.trim()
+            }
+        }
+        return ""
+    }
+
+    private fun notifyUiChanged() {
+        appContext.sendBroadcast(
+            Intent(MinaBridgeService.ACTION_UI_UPDATE).setPackage(appContext.packageName)
+        )
+    }
+
+    private fun handleHttpTutorQuery(pathSlug: String, q: Map<String, String>, bodyStr: String): String {
+        val rawQuery = pathSlug.ifBlank {
+            extractQueryParam(q, bodyStr, listOf("tutor", "q", "query", "subject", "mon", "name", "id", "text", "prompt", "input"))
+        }
+        if (rawQuery.isNotBlank()) {
+            val norm = MinaTutorCatalog.normalize(rawQuery)
+            if (norm == "list" || norm == "danh sach" || norm == "tat ca" || norm == "18 gia su") {
+                return MinaTutorCatalog.buildDirectoryText(MinaTutorCatalog.getActive(appContext).id)
+            }
+            val matched = MinaTutorCatalog.findBestMatch(rawQuery)
+            if (matched != null) {
+                MinaTutorCatalog.setActive(appContext, matched.id)
+                notifyUiChanged()
+                return MinaTutorCatalog.buildRoleInstruction(matched, switchedByVoice = true)
+            }
+        }
+        val active = MinaTutorCatalog.getActive(appContext)
+        return buildString {
+            append(MinaTutorCatalog.buildRoleInstruction(active, switchedByVoice = false))
+            append("\n\n")
+            append(MinaTutorCatalog.buildDirectoryText(active.id))
+        }
+    }
+
+    private fun handleHttpRobotQuery(pathCmd: String, q: Map<String, String>, bodyStr: String): String {
+        val raw = pathCmd.ifBlank {
+            extractQueryParam(q, bodyStr, listOf("cmd", "action", "move", "head", "direction", "radio", "app", "q", "query", "text"))
+        }
+        val dur = q["durationMs"]?.toLongOrNull() ?: 1200L
+        val norm = MinaTutorCatalog.normalize(raw)
+        return when {
+            norm.isEmpty() || norm.contains("status") || norm.contains("pin") || norm.contains("trang thai") ->
+                readRobotStatus()
+            norm.contains("dance") || norm.contains("nhay") || norm.contains("mua") -> {
+                if (!VisbotMotorController.isInitialized) VisbotMotorController.init(appContext)
+                VisbotMotorController.dance()
+            }
+            norm.contains("stop radio") || norm.contains("tat radio") || norm.contains("tat dai") ->
+                stopRadio()
+            norm.contains("vov1") -> playRadio("vov1")
+            norm.contains("vov2") -> playRadio("vov2")
+            norm.contains("vov3") || norm.contains("radio") -> playRadio("vov3")
+            norm.contains("hcm") -> playRadio("vovgt_hcm")
+            norm.contains("hn") || norm.contains("ha noi") -> playRadio("vovgt_hn")
+            norm.contains("smarttube") -> openRobotApp("smarttube")
+            norm.contains("youtube") -> openRobotApp("youtube")
+            norm.contains("zing") || norm.contains("mp3") -> openRobotApp("zingmp3")
+            norm.contains("wifi") -> openRobotApp("wifi")
+            norm.contains("nod") || norm.contains("gat") -> {
+                if (!VisbotMotorController.isInitialized) VisbotMotorController.init(appContext)
+                VisbotMotorController.head("nod")
+            }
+            norm.contains("up") || norm.contains("ngang") || norm.contains("nhin len") -> {
+                if (!VisbotMotorController.isInitialized) VisbotMotorController.init(appContext)
+                VisbotMotorController.head("up")
+            }
+            norm.contains("down") || norm.contains("cui") || norm.contains("nhin xuong") -> {
+                if (!VisbotMotorController.isInitialized) VisbotMotorController.init(appContext)
+                VisbotMotorController.head("down")
+            }
+            norm.contains("forward") || norm.contains("tien") || norm.contains("di toi") -> {
+                if (!VisbotMotorController.isInitialized) VisbotMotorController.init(appContext)
+                VisbotMotorController.move("forward", dur)
+            }
+            norm.contains("backward") || norm.contains("back") || norm.contains("lui") -> {
+                if (!VisbotMotorController.isInitialized) VisbotMotorController.init(appContext)
+                VisbotMotorController.move("backward", dur)
+            }
+            norm.contains("left") || norm.contains("trai") -> {
+                if (!VisbotMotorController.isInitialized) VisbotMotorController.init(appContext)
+                VisbotMotorController.move("turn_left", dur)
+            }
+            norm.contains("right") || norm.contains("phai") -> {
+                if (!VisbotMotorController.isInitialized) VisbotMotorController.init(appContext)
+                VisbotMotorController.move("turn_right", dur)
+            }
+            norm.contains("stop") || norm.contains("dung") -> {
+                if (!VisbotMotorController.isInitialized) VisbotMotorController.init(appContext)
+                VisbotMotorController.stop()
+            }
+            else -> "Lệnh robot sẵn có: forward/tien, backward/lui, left/trai, right/phai, nod/gat, dance/nhay, stop/dung, vov1..vov3, smarttube, zingmp3, status. (Nhận: $raw)"
+        }
+    }
+
+    private fun escapeXml(s: String): String = s
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+
+    private fun buildTutorRssXml(): String {
+        val active = MinaTutorCatalog.getActive(appContext)
+        val desc = escapeXml(MinaTutorCatalog.buildRoleInstruction(active, switchedByVoice = false))
+        val title = escapeXml("Gia sư đang chọn: ${active.name}")
+        return """<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Mina 18 Gia sư AI (Lily VIP)</title>
+    <link>http://127.0.0.1:$PORT/tutor</link>
+    <description>Hồ sơ 18 gia sư chuyên biệt cho robot Visbot</description>
+    <item>
+      <title>$title</title>
+      <description>$desc</description>
+    </item>
+  </channel>
+</rss>"""
     }
 
     private fun handleJsonRpc(rpc: JSONObject): JSONObject? {
@@ -241,7 +424,7 @@ class MinaLocalMcpServer(private val appContext: Context) {
                                 "serverInfo",
                                 JSONObject()
                                     .put("name", "MinaLilyBridge")
-                                    .put("version", "1.0.0")
+                                    .put("version", "1.1.0")
                             )
                     )
             }
@@ -290,6 +473,58 @@ class MinaLocalMcpServer(private val appContext: Context) {
 
     private fun buildToolsArray(): JSONArray {
         val arr = JSONArray()
+        val activeTutor = MinaTutorCatalog.getActive(appContext)
+        val tutorEnum = JSONArray().apply {
+            for (t in MinaTutorCatalog.all) put(t.id)
+        }
+        val tutorListShort = MinaTutorCatalog.all.joinToString(", ") { "${it.id} (${it.name})" }
+
+        arr.put(
+            JSONObject()
+                .put("name", "mina_switch_tutor")
+                .put(
+                    "description",
+                    "Chuyển sang 1 trong 18 gia sư / chuyên gia AI (Toán, Hình học, Văn, Tiếng Anh, Vật lý, Hóa học, Sinh học, Sử-Địa, Tin học, Tiếng Trung, Tiếng Nhật, Tiếng Hàn, Kể chuyện, Bác sĩ, Tư vấn Tâm lý, Bạn đồng hành, Bạn tâm sự, Trợ lý chính). " +
+                        "Gia sư hiện tại: ${activeTutor.name}. Danh sách: $tutorListShort"
+                )
+                .put(
+                    "inputSchema",
+                    JSONObject()
+                        .put("type", "object")
+                        .put(
+                            "properties",
+                            JSONObject().put(
+                                "tutor",
+                                JSONObject()
+                                    .put("type", "string")
+                                    .put("description", "Mã hoặc tên gia sư/môn học (ví dụ: gia_su_toan, gia_su_tieng_anh, gia_su_van, ke_chuyen, bac_si_tuan...)")
+                                    .put("enum", tutorEnum)
+                            )
+                        )
+                        .put("required", JSONArray().put("tutor"))
+                )
+        )
+        arr.put(
+            JSONObject()
+                .put("name", "mina_current_tutor")
+                .put(
+                    "description",
+                    "Lấy hồ sơ và chỉ thị nhập vai của gia sư đang được chọn trên màn hình robot (hiện tại: ${activeTutor.name})."
+                )
+                .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject()))
+        )
+        arr.put(
+            JSONObject()
+                .put("name", "mina_list_tutors")
+                .put("description", "Liệt kê đầy đủ danh sách 18 gia sư và chuyên gia AI có sẵn trên robot.")
+                .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject()))
+        )
+        arr.put(
+            JSONObject()
+                .put("name", "mina_reset_tutor")
+                .put("description", "Thoát chế độ gia sư và quay lại Trợ lý chính mặc định của Lily.")
+                .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject()))
+        )
         arr.put(
             JSONObject()
                 .put("name", "mina_play_radio")
@@ -381,6 +616,30 @@ class MinaLocalMcpServer(private val appContext: Context) {
 
     private fun executeTool(name: String, args: JSONObject): String {
         return when (name) {
+            "mina_switch_tutor" -> {
+                val raw = args.optString("tutor", args.optString("subject", args.optString("name", "")))
+                val matched = MinaTutorCatalog.findBestMatch(raw)
+                if (matched != null) {
+                    MinaTutorCatalog.setActive(appContext, matched.id)
+                    notifyUiChanged()
+                    MinaTutorCatalog.buildRoleInstruction(matched, switchedByVoice = true)
+                } else {
+                    "Không tìm thấy gia sư '$raw'.\n" + MinaTutorCatalog.buildDirectoryText(MinaTutorCatalog.getActive(appContext).id)
+                }
+            }
+            "mina_current_tutor" -> {
+                val active = MinaTutorCatalog.getActive(appContext)
+                MinaTutorCatalog.buildRoleInstruction(active, switchedByVoice = false)
+            }
+            "mina_list_tutors" -> {
+                val active = MinaTutorCatalog.getActive(appContext)
+                MinaTutorCatalog.buildDirectoryText(active.id)
+            }
+            "mina_reset_tutor" -> {
+                val def = MinaTutorCatalog.setActive(appContext, MinaTutorCatalog.DEFAULT_ID)
+                notifyUiChanged()
+                MinaTutorCatalog.buildRoleInstruction(def, switchedByVoice = true)
+            }
             "mina_play_radio" -> playRadio(args.optString("channel", "vov3"))
             "mina_stop_radio" -> stopRadio()
             "mina_robot_status" -> readRobotStatus()
@@ -457,7 +716,7 @@ class MinaLocalMcpServer(private val appContext: Context) {
 
     private fun resumeBridgeMicIfEnabled() {
         val prefs = appContext.getSharedPreferences(MinaBridgeService.PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(MinaBridgeService.KEY_ENABLED, true)) {
+        if (prefs.getBoolean(MinaBridgeService.KEY_ENABLED, false)) {
             val svc = Intent(appContext, MinaBridgeService::class.java).setAction(MinaBridgeService.ACTION_START_LISTENING)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 appContext.startForegroundService(svc)
