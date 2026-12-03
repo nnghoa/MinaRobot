@@ -49,7 +49,10 @@ class _MinaHomeScreenState extends State<MinaHomeScreen> {
   Future<void> _refreshMedia() async {
     try {
       final m = await MinaPlatform.mediaState();
-      if (mounted && (m['playing'] != _media['playing'] || m['title'] != _media['title'])) {
+      if (mounted &&
+          (m['playing'] != _media['playing'] ||
+              m['title'] != _media['title'] ||
+              m['hasPlaylist'] != _media['hasPlaylist'])) {
         setState(() => _media = m);
       }
     } catch (_) {}
@@ -110,17 +113,63 @@ class _MinaHomeScreenState extends State<MinaHomeScreen> {
                       const SizedBox(width: 6),
                       if (_media['playing'] == true)
                         Flexible(
-                          child: _chip(
-                            icon: Icons.radio_rounded,
-                            color: const Color(0xFF00F5A0),
-                            label: (_media['title'] ?? '').toString().isEmpty
-                                ? 'Đang phát'
-                                : _media['title'].toString(),
-                            onTap: () async {
-                              await MinaPlatform.mediaStop();
-                              _refreshMedia();
-                            },
-                            trailing: Icons.stop_rounded,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withOpacity(0.10),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: const Color(0xFF00F5A0).withOpacity(0.45)),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.music_note_rounded, color: Color(0xFF00F5A0), size: 15),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    (_media['title'] ?? '').toString().isEmpty
+                                        ? 'Đang phát nhạc'
+                                        : _media['title'].toString(),
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(color: Colors.white, fontSize: 11.5),
+                                  ),
+                                ),
+                                if (_media['hasPlaylist'] == true) ...[
+                                  const SizedBox(width: 4),
+                                  GestureDetector(
+                                    onTap: () async {
+                                      await MinaPlatform.mediaPrevious();
+                                      _refreshMedia();
+                                    },
+                                    child: const Padding(
+                                      padding: EdgeInsets.symmetric(horizontal: 2),
+                                      child: Icon(Icons.skip_previous_rounded, color: Colors.white70, size: 16),
+                                    ),
+                                  ),
+                                  GestureDetector(
+                                    onTap: () async {
+                                      await MinaPlatform.mediaNext();
+                                      _refreshMedia();
+                                    },
+                                    child: const Padding(
+                                      padding: EdgeInsets.symmetric(horizontal: 2),
+                                      child: Icon(Icons.skip_next_rounded, color: Colors.white70, size: 16),
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(width: 2),
+                                GestureDetector(
+                                  onTap: () async {
+                                    await MinaPlatform.mediaStop();
+                                    _refreshMedia();
+                                  },
+                                  child: const Padding(
+                                    padding: EdgeInsets.symmetric(horizontal: 2),
+                                    child: Icon(Icons.stop_rounded, color: Colors.redAccent, size: 16),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       const Spacer(),

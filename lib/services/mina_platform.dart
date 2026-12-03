@@ -77,9 +77,31 @@ class MinaPlatform {
     _ensureHandlerInstalled();
   }
 
-  // ---------- Media (radio / nhạc qua URL) ----------
-  static Future<bool> mediaPlay(String url, {String title = ''}) async =>
-      await _ch.invokeMethod<bool>('mediaPlay', {'url': url, 'title': title}) ?? false;
+  // ---------- Media (radio / kho nhạc nền qua URL & playlist) ----------
+  static Future<bool> mediaPlay(String url, {String title = '', String genre = ''}) async =>
+      await _ch.invokeMethod<bool>('mediaPlay', {'url': url, 'title': title, 'genre': genre}) ?? false;
+
+  static Future<bool> mediaPlayList(
+    List<Map<String, String>> tracks, {
+    int startIndex = 0,
+    String genre = '',
+  }) async =>
+      await _ch.invokeMethod<bool>('mediaPlayList', {
+        'tracks': tracks,
+        'startIndex': startIndex,
+        'genre': genre,
+      }) ??
+      false;
+
+  static Future<Map<String, dynamic>> mediaNext() async {
+    final m = await _ch.invokeMethod<Map<dynamic, dynamic>>('mediaNext');
+    return (m ?? const {}).cast<String, dynamic>();
+  }
+
+  static Future<Map<String, dynamic>> mediaPrevious() async {
+    final m = await _ch.invokeMethod<Map<dynamic, dynamic>>('mediaPrevious');
+    return (m ?? const {}).cast<String, dynamic>();
+  }
 
   static Future<void> mediaPause() => _ch.invokeMethod('mediaPause');
 

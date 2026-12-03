@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/assistant_profile.dart';
 import '../models/robonova_actions.dart';
+import '../services/mina_music_service.dart';
 import '../services/mina_platform.dart';
 import '../services/xiaozhi_session_service.dart';
 import 'mina_settings_screen.dart';
@@ -24,7 +25,8 @@ class LauncherMenuScreen extends StatelessWidget {
           () => _showHumanoidBluetoothControl(context)),
       _Tile(Icons.gamepad_rounded, 'Đ.Khiển Xe', const Color(0xFFF59E0B),
           () => _showRobotControl(context)),
-      _Tile(Icons.radio_rounded, 'Radio', const Color(0xFF00F5A0), () => _showRadio(context)),
+      _Tile(Icons.library_music_rounded, 'Kho Nhạc', const Color(0xFF00F5A0), () => _showMusicLibrary(context)),
+      _Tile(Icons.radio_rounded, 'Radio', const Color(0xFF14B8A6), () => _showRadio(context)),
       _Tile(Icons.library_music_rounded, 'Zing MP3', const Color(0xFFA855F7), () async {
         await MinaPlatform.mediaStop();
         await MinaPlatform.openZingMp3();
@@ -80,6 +82,46 @@ class LauncherMenuScreen extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  void _showMusicLibrary(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF0F172A),
+      builder: (ctx) => ListView(
+        shrinkWrap: true,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(12, 10, 12, 4),
+            child: Text(
+              'Kho Nhạc Nền Mina (giữ nguyên khuôn mặt)',
+              style: TextStyle(color: Color(0xFF00F5A0), fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ),
+          for (final cat in MinaMusicService.categories)
+            ListTile(
+              dense: true,
+              leading: Icon(cat.icon, color: cat.color, size: 20),
+              title: Text(cat.name, style: const TextStyle(color: Colors.white, fontSize: 13)),
+              subtitle: Text(cat.subtitle, style: const TextStyle(color: Colors.white54, fontSize: 10.5)),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                Navigator.of(context).pop();
+                MinaMusicService.playCategory(cat.id);
+              },
+            ),
+          ListTile(
+            dense: true,
+            leading: const Icon(Icons.stop_rounded, color: Colors.redAccent),
+            title: const Text('Tắt nhạc đang phát', style: TextStyle(color: Colors.white70, fontSize: 13)),
+            onTap: () {
+              MinaPlatform.mediaStop();
+              Navigator.of(ctx).pop();
+            },
+          ),
+        ],
       ),
     );
   }

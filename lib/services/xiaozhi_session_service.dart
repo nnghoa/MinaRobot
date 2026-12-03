@@ -89,6 +89,8 @@ class MinaBrainController extends ChangeNotifier {
       onSwitchAssistant: (id) => switchAssistant(id, startTalking: true),
       onResetTopic: () => resetTopicAndListen(reason: 'MCP reset_topic'),
       onMediaStarted: _onMediaStartedByTool,
+      onMediaStoppedOrPaused: () => _mediaPausedByMina = false,
+      lastUserSpeech: () => _lastUserSpeech,
       deviceMac: () => _deviceMac,
       clientId: () => _clientId,
       activeAssistantId: () => _activeAssistantId,

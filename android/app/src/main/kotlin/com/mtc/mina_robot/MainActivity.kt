@@ -125,13 +125,18 @@ class MainActivity : FlutterActivity() {
     private val isPlayerRunning = AtomicBoolean(false)
     private var playerThread: Thread? = null
 
-    // Phát radio / nhạc qua URL (HLS m3u8, mp3, aac)
+    // Phát radio / kho nhạc nền qua URL & Playlist (HLS m3u8, mp3, aac) giữ nguyên giao diện Mina
+    private data class MediaTrack(val url: String, val title: String)
     private var mediaPlayer: MediaPlayer? = null
     private var mediaPrepared = false
     private var mediaWantPlaying = false
     private var mediaTitle = ""
     private var mediaUrl = ""
+    private var mediaGenre = ""
     private var mediaVolume = 1.0f
+    private var mediaPlaylist: List<MediaTrack> = emptyList()
+    private var mediaPlaylistIndex = 0
+    private var mediaConsecutiveErrors = 0
 
     // Nút nổi điều hướng nhanh [🏠 Mina | 🌙 Tắt màn] khi mở Zing MP3 / NewPipe & lớp phủ tắt màn hình nghe nhạc
     private var floatingPillView: View? = null
@@ -292,8 +297,25 @@ class MainActivity : FlutterActivity() {
         pCh.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "mediaPlay" -> result.success(
-                        mediaPlay(call.argument<String>("url") ?: "", call.argument<String>("title") ?: "")
+                        mediaPlaySingle(
+                            call.argument<String>("url") ?: "",
+                            call.argument<String>("title") ?: "",
+                            call.argument<String>("genre") ?: ""
+                        )
                     )
+                    "mediaPlayList" -> {
+                        val rawTracks = call.argument<List<Map<String, Any?>>>("tracks") ?: emptyList()
+                        val tracks = rawTracks.mapNotNull { m ->
+                            val u = (m["url"]?.toString() ?: "").trim()
+                            val t = (m["title"]?.toString() ?: "").trim()
+                            if (u.isNotEmpty()) MediaTrack(u, t) else null
+                        }
+                        val startIdx = call.argument<Int>("startIndex") ?: 0
+                        val genre = call.argument<String>("genre") ?: ""
+                        result.success(mediaPlayList(tracks, startIdx, genre))
+                    }
+                    "mediaNext" -> result.success(mediaStepTrack(1))
+                    "mediaPrevious" -> result.success(mediaStepTrack(-1))
                     "mediaPause" -> {
                         mediaWantPlaying = false
                         try {
@@ -309,11 +331,13 @@ class MainActivity : FlutterActivity() {
                                 if (mediaPrepared) mediaPlayer?.start()
                             } catch (_: Throwable) {
                             }
+                        } else if (mediaPlaylist.isNotEmpty()) {
+                            mediaPlayTrackAt(mediaPlaylistIndex)
                         }
                         result.success(true)
                     }
                     "mediaStop" -> {
-                        mediaStop()
+                        mediaStop(clearPlaylist = true)
                         result.success(true)
                     }
                     "mediaSetVolume" -> {
@@ -330,6 +354,10 @@ class MainActivity : FlutterActivity() {
                             "playing" to (mediaPlayer != null && mediaWantPlaying),
                             "title" to mediaTitle,
                             "url" to mediaUrl,
+                            "genre" to mediaGenre,
+                            "index" to mediaPlaylistIndex,
+                            "total" to mediaPlaylist.size,
+                            "hasPlaylist" to (mediaPlaylist.size > 1),
                         )
                     )
                     "openBrowser" -> {
@@ -834,9 +862,41 @@ class MainActivity : FlutterActivity() {
 
     // ------------------------------------------------------------------ Media
 
-    private fun mediaPlay(url: String, title: String): Boolean {
+    private fun mediaPlaySingle(url: String, title: String, genre: String = ""): Boolean {
         if (url.isEmpty()) return false
-        mediaStop()
+        return mediaPlayList(listOf(MediaTrack(url, title)), 0, genre)
+    }
+
+    private fun mediaPlayList(tracks: List<MediaTrack>, startIndex: Int, genre: String): Boolean {
+        if (tracks.isEmpty()) return false
+        mediaPlaylist = tracks
+        mediaPlaylistIndex = startIndex.coerceIn(0, tracks.size - 1)
+        mediaGenre = genre
+        mediaConsecutiveErrors = 0
+        return mediaPlayTrackAt(mediaPlaylistIndex)
+    }
+
+    private fun mediaStepTrack(delta: Int): Map<String, Any> {
+        if (mediaPlaylist.isEmpty()) {
+            return mapOf("ok" to false, "title" to "", "hasPlaylist" to false)
+        }
+        val size = mediaPlaylist.size
+        mediaPlaylistIndex = ((mediaPlaylistIndex + delta) % size + size) % size
+        mediaConsecutiveErrors = 0
+        val ok = mediaPlayTrackAt(mediaPlaylistIndex)
+        return mapOf(
+            "ok" to ok,
+            "title" to mediaTitle,
+            "index" to mediaPlaylistIndex,
+            "total" to size,
+            "hasPlaylist" to (size > 1)
+        )
+    }
+
+    private fun mediaPlayTrackAt(index: Int): Boolean {
+        if (index !in mediaPlaylist.indices) return false
+        val track = mediaPlaylist[index]
+        mediaStop(clearPlaylist = false)
         return try {
             val mp = MediaPlayer()
             mp.setAudioAttributes(
@@ -845,39 +905,64 @@ class MainActivity : FlutterActivity() {
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
             )
-            mp.setDataSource(url)
+            val headers = mapOf(
+                "User-Agent" to "Mozilla/5.0 (Linux; Android 8.1.0; Visbot) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36"
+            )
+            mp.setDataSource(this, Uri.parse(track.url), headers)
             mp.setVolume(mediaVolume, mediaVolume)
             mp.setOnPreparedListener {
                 mediaPrepared = true
+                mediaConsecutiveErrors = 0
                 if (mediaWantPlaying) it.start()
             }
-            mp.setOnErrorListener { _, _, _ ->
-                mediaStop()
+            mp.setOnErrorListener { _, what, extra ->
+                android.util.Log.w("MinaMedia", "MediaPlayer error ($what/$extra) on ${track.title}: ${track.url}")
+                mediaConsecutiveErrors++
+                if (mediaPlaylist.size > 1 && mediaConsecutiveErrors < 5 && mediaWantPlaying) {
+                    val nextIdx = (mediaPlaylistIndex + 1) % mediaPlaylist.size
+                    mediaPlaylistIndex = nextIdx
+                    mainHandler.postDelayed({ mediaPlayTrackAt(nextIdx) }, 250L)
+                } else {
+                    mediaStop(clearPlaylist = false)
+                }
                 true
             }
             mp.setOnCompletionListener {
-                mediaWantPlaying = false
+                if (mediaPlaylist.size > 1 && mediaWantPlaying) {
+                    val nextIdx = (mediaPlaylistIndex + 1) % mediaPlaylist.size
+                    mediaPlaylistIndex = nextIdx
+                    mainHandler.post { mediaPlayTrackAt(nextIdx) }
+                } else {
+                    mediaWantPlaying = false
+                }
             }
             mediaPlayer = mp
             mediaPrepared = false
             mediaWantPlaying = true
-            mediaTitle = title
-            mediaUrl = url
+            mediaTitle = track.title
+            mediaUrl = track.url
             mp.prepareAsync()
             true
-        } catch (_: Throwable) {
-            mediaStop()
+        } catch (e: Throwable) {
+            android.util.Log.w("MinaMedia", "mediaPlayTrackAt exception: ${e.message}")
+            mediaStop(clearPlaylist = false)
             false
         }
     }
 
-    private fun mediaStop() {
+    private fun mediaStop(clearPlaylist: Boolean = true) {
         mediaWantPlaying = false
         mediaPrepared = false
         val mp = mediaPlayer
         mediaPlayer = null
         mediaTitle = ""
         mediaUrl = ""
+        if (clearPlaylist) {
+            mediaPlaylist = emptyList()
+            mediaPlaylistIndex = 0
+            mediaGenre = ""
+            mediaConsecutiveErrors = 0
+        }
         try {
             mp?.stop()
         } catch (_: Throwable) {

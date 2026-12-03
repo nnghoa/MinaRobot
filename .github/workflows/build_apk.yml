@@ -5,6 +5,9 @@ on:
     branches: [ main, master, visbot ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-24.04
@@ -32,10 +35,22 @@ jobs:
           flutter pub get
 
       - name: Build Release APK (ARMv7 + ARM64)
-        run: flutter build apk --release
+        run: |
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk Mina_Visbot_v2.4.0_release.apk
+          ls -lh Mina_Visbot_v2.4.0_release.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ github.ref_name == 'visbot' && 'Mina_Visbot_v2.0.0_release' || 'Mina_AI_v1.1.0_release' }}
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: ${{ github.ref_name == 'visbot' && 'Mina_Visbot_v2.4.0_release' || 'Mina_AI_v1.1.0_release' }}
+          path: Mina_Visbot_v2.4.0_release.apk
+
+      - name: Publish Release Asset for Direct Download
+        if: github.ref_name == 'visbot'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mina-visbot-v2.4.0
+          name: "Mina Visbot v2.4.0 (MCP Music Library: Kids/Bolero/V-Pop/Trinh/Lofi/Lullaby + Keep Face UI + Explicit YouTube Guard)"
+          files: Mina_Visbot_v2.4.0_release.apk
+          prerelease: false
