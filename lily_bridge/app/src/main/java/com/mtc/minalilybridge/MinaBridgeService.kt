@@ -56,7 +56,7 @@ class MinaBridgeService : Service() {
         private const val TAG = "MinaBridgeSvc"
         private const val NOTIF_CHANNEL_ID = "mina_lily_bridge_channel"
         private const val NOTIF_ID = 1808
-        private const val CURRENT_KW_SCHEMA_VERSION = 7
+        private const val CURRENT_KW_SCHEMA_VERSION = 8
 
         const val PREFS_NAME = "mina_lily_bridge_prefs"
         const val KEY_ENABLED = "listening_enabled"
@@ -101,150 +101,125 @@ class MinaBridgeService : Service() {
         const val STATE_YIELDED = "YIELDED"
         const val STATE_ERROR = "ERROR"
 
-        // Bộ từ khóa v7: Chỉ đánh thức rảnh tay "Hi Thỏ Khờ" / "Thỏ Khờ ơi" / "Chào Thỏ Khờ" (bỏ Hi Lily & Mina)
-        // + Khẩu lệnh chuyển động Offline tức thì (< 100ms):
+        // Bộ từ khóa v8 (Hiệu chuẩn trực tiếp trên phần cứng Visbot right_ADC3):
+        // - Chỉ đánh thức rảnh tay: "Hi Thỏ Khờ" / "Thỏ Khờ ơi" / "Chào Thỏ Khờ" (bỏ hoàn toàn Hi Lily & Mina)
+        // - 7 khẩu lệnh chuyển động Offline tức thì (< 100ms):
         //   "Thỏ Khờ tiến lên / lùi lại / quay trái / quay phải / gật đầu / nhảy múa / dừng lại"
+        // - Dùng :score #threshold riêng theo độ dài từ khóa để vừa nhạy khẩu lệnh dài vừa không kích nhầm.
         val DEFAULT_KEYWORDS_V2 = """
-HH AY1 T AO1 K ER1 @Hi_Thỏ_Khờ
-HH AY1 T AO1 HH ER1 @Hi_Thỏ_Khờ
-HH AY1 T AA1 K ER1 @Hi_Thỏ_Khờ
-HH AY1 T AA1 HH ER1 @Hi_Thỏ_Khờ
-HH AY1 T OW1 K ER1 @Hi_Thỏ_Khờ
-HH AY1 T OW1 HH ER1 @Hi_Thỏ_Khờ
-HH AY1 TH AO1 K ER1 @Hi_Thỏ_Khờ
-HH AY1 TH AO1 HH ER1 @Hi_Thỏ_Khờ
-HH AY1 T AO1 K AH1 @Hi_Thỏ_Khờ
-HH AY1 T AA1 K AH1 @Hi_Thỏ_Khờ
-HH AY0 T AO1 K ER1 @Hi_Thỏ_Khờ
-HH AY0 T AO1 HH ER1 @Hi_Thỏ_Khờ
-HH AY0 T AA1 K ER1 @Hi_Thỏ_Khờ
-HH AY1 T AO1 K ER0 @Hi_Thỏ_Khờ
-HH AY1 T AO1 HH ER0 @Hi_Thỏ_Khờ
-h āi t uǒ h é @Hi_Thỏ_Khờ
-h āi t uǒ h è @Hi_Thỏ_Khờ
-h āi t uǒ h ě @Hi_Thỏ_Khờ
-h āi t uǒ h ē @Hi_Thỏ_Khờ
-h āi t uǒ k é @Hi_Thỏ_Khờ
-h āi t uǒ k è @Hi_Thỏ_Khờ
-h āi t uǒ k ě @Hi_Thỏ_Khờ
-h āi t uǒ k ē @Hi_Thỏ_Khờ
-h ái t uǒ h é @Hi_Thỏ_Khờ
-h ài t uǒ h é @Hi_Thỏ_Khờ
-h ái t uǒ k é @Hi_Thỏ_Khờ
-h ài t uǒ k é @Hi_Thỏ_Khờ
-h āi t uó h é @Hi_Thỏ_Khờ
-h āi t uò h è @Hi_Thỏ_Khờ
-h āi t uō h ē @Hi_Thỏ_Khờ
-h āi t uó k é @Hi_Thỏ_Khờ
-h āi t uò k è @Hi_Thỏ_Khờ
-h āi t ǎo h é @Hi_Thỏ_Khờ
-h āi t ǎo h è @Hi_Thỏ_Khờ
-h āi t ǎo k é @Hi_Thỏ_Khờ
-h āi t ǎo k è @Hi_Thỏ_Khờ
-h āi t áo h é @Hi_Thỏ_Khờ
-h āi t áo k é @Hi_Thỏ_Khờ
-h āi t ǒu h é @Hi_Thỏ_Khờ
-h āi t ǒu k é @Hi_Thỏ_Khờ
-h āi t òu h è @Hi_Thỏ_Khờ
-h āi t òu k è @Hi_Thỏ_Khờ
-t uǒ h é ēi @Thỏ_Khờ_ơi
-t uǒ h è ēi @Thỏ_Khờ_ơi
-t uǒ h é éi @Thỏ_Khờ_ơi
-t uǒ h é āi @Thỏ_Khờ_ơi
-t uǒ k é ēi @Thỏ_Khờ_ơi
-t uǒ k è ēi @Thỏ_Khờ_ơi
-t uǒ k é éi @Thỏ_Khờ_ơi
-t uǒ k é āi @Thỏ_Khờ_ơi
-t ǎo h é ēi @Thỏ_Khờ_ơi
-t ǎo h è ēi @Thỏ_Khờ_ơi
-t ǎo k é ēi @Thỏ_Khờ_ơi
-t ǎo k è ēi @Thỏ_Khờ_ơi
-t uó h é ēi @Thỏ_Khờ_ơi
-t uó k é ēi @Thỏ_Khờ_ơi
-t ǒu h é ēi @Thỏ_Khờ_ơi
-t ǒu k é ēi @Thỏ_Khờ_ơi
-T AO1 K ER1 ER1 @Thỏ_Khờ_ơi
-T AO1 HH ER1 ER1 @Thỏ_Khờ_ơi
-T AO1 K ER1 OY1 @Thỏ_Khờ_ơi
-T AO1 HH ER1 OY1 @Thỏ_Khờ_ơi
-T AO1 K ER1 EY1 @Thỏ_Khờ_ơi
-T AA1 K ER1 ER1 @Thỏ_Khờ_ơi
-T AA1 HH ER1 ER1 @Thỏ_Khờ_ơi
-TH AO1 K ER1 ER1 @Thỏ_Khờ_ơi
-ch áo t uǒ h é @Chào_Thỏ_Khờ
-ch áo t uǒ h è @Chào_Thỏ_Khờ
-ch áo t uǒ k é @Chào_Thỏ_Khờ
-ch áo t uǒ k è @Chào_Thỏ_Khờ
-ch ào t uǒ h é @Chào_Thỏ_Khờ
-ch ào t uǒ k é @Chào_Thỏ_Khờ
-ch áo t ǎo h é @Chào_Thỏ_Khờ
-ch áo t ǎo k é @Chào_Thỏ_Khờ
-ch ào t ǎo h é @Chào_Thỏ_Khờ
-ch ào t ǎo k é @Chào_Thỏ_Khờ
-ch áo t ǒu h é @Chào_Thỏ_Khờ
-ch áo t ǒu k é @Chào_Thỏ_Khờ
-CH AW1 T AO1 K ER1 @Chào_Thỏ_Khờ
-CH AW1 T AO1 HH ER1 @Chào_Thỏ_Khờ
-CH AW1 T AA1 K ER1 @Chào_Thỏ_Khờ
-CH AW1 T AA1 HH ER1 @Chào_Thỏ_Khờ
-CH AW1 TH AO1 K ER1 @Chào_Thỏ_Khờ
-t uǒ h é t iàn l ēn @Motor_Forward
-t uǒ k é t iàn l ēn @Motor_Forward
-t uǒ h è t iàn l ēn @Motor_Forward
-t uǒ k è t iàn l ēn @Motor_Forward
-t ǎo h é t iàn l ēn @Motor_Forward
-t ǎo k é t iàn l ēn @Motor_Forward
-T AO1 K ER1 T IY1 N L EH1 N @Motor_Forward
-T AO1 HH ER1 T IY1 N L EH1 N @Motor_Forward
-t uǒ h é l uì l ài @Motor_Backward
-t uǒ k é l uì l ài @Motor_Backward
-t uǒ h è l uì l ài @Motor_Backward
-t uǒ k è l uì l ài @Motor_Backward
-t ǎo h é l uì l ài @Motor_Backward
-t ǎo k é l uì l ài @Motor_Backward
-T AO1 K ER1 L UW1 Y L AY1 @Motor_Backward
-T AO1 HH ER1 L UW1 Y L AY1 @Motor_Backward
-t uǒ h é g uāi zh ái @Motor_Left
-t uǒ k é g uāi zh ái @Motor_Left
-t uǒ h é k uāi ch ái @Motor_Left
-t uǒ k é k uāi ch ái @Motor_Left
-t ǎo h é g uāi zh ái @Motor_Left
-t ǎo k é k uāi ch ái @Motor_Left
-T AO1 K ER1 K W AY1 CH AY1 @Motor_Left
-T AO1 HH ER1 K W AY1 CH AY1 @Motor_Left
-t uǒ h é g uāi f ǎi @Motor_Right
-t uǒ k é g uāi f ǎi @Motor_Right
-t uǒ h é k uāi f ái @Motor_Right
-t uǒ k é k uāi f ái @Motor_Right
-t ǎo h é g uāi f ǎi @Motor_Right
-t ǎo k é k uāi f ái @Motor_Right
-T AO1 K ER1 K W AY1 F AY1 @Motor_Right
-T AO1 HH ER1 K W AY1 F AY1 @Motor_Right
-t uǒ h é g è d òu @Motor_Nod
-t uǒ k é g è d òu @Motor_Nod
-t uǒ h è g è d òu @Motor_Nod
-t uǒ k è g è d òu @Motor_Nod
-t ǎo h é g è d òu @Motor_Nod
-t ǎo k é g è d òu @Motor_Nod
-T AO1 K ER1 G AH1 T D AW1 @Motor_Nod
-T AO1 HH ER1 G AH1 T D AW1 @Motor_Nod
-t uǒ h é n iá m uá @Motor_Dance
-t uǒ k é n iá m uá @Motor_Dance
-t uǒ h è n iǎ m uá @Motor_Dance
-t uǒ k è n iǎ m uá @Motor_Dance
-t ǎo h é n iá m uá @Motor_Dance
-t ǎo k é n iá m uá @Motor_Dance
-T AO1 K ER1 N AY1 M UW1 AA0 @Motor_Dance
-T AO1 HH ER1 N AY1 M UW1 AA0 @Motor_Dance
-T AO1 K ER1 D AE1 N S @Motor_Dance
-t uǒ h é y íng l ài @Thỏ_Khờ_dừng_lại
-t uǒ k é y íng l ài @Thỏ_Khờ_dừng_lại
-t uǒ h è r éng l ài @Thỏ_Khờ_dừng_lại
-t uǒ k è r éng l ài @Thỏ_Khờ_dừng_lại
-t ǎo h é y íng l ài @Thỏ_Khờ_dừng_lại
-t ǎo k é r éng l ài @Thỏ_Khờ_dừng_lại
-T AO1 K ER1 Z IH1 NG L AY1 @Thỏ_Khờ_dừng_lại
-T AO1 HH ER1 Y IH1 NG L AY1 @Thỏ_Khờ_dừng_lại
+HH AY1 T AO1 K ER1 :2.8 #0.055 @Hi_Thỏ_Khờ
+HH AY1 T AO1 HH ER1 :2.8 #0.055 @Hi_Thỏ_Khờ
+HH AY1 T AA1 K ER1 :2.8 #0.055 @Hi_Thỏ_Khờ
+HH AY1 T AA1 HH ER1 :2.8 #0.055 @Hi_Thỏ_Khờ
+HH AY1 TH AO1 K ER1 :2.8 #0.055 @Hi_Thỏ_Khờ
+HH AY0 T AO1 K ER1 :2.8 #0.055 @Hi_Thỏ_Khờ
+āi t ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
+āi t ào h é :2.8 #0.055 @Hi_Thỏ_Khờ
+āi t ào k ē :2.8 #0.055 @Hi_Thỏ_Khờ
+āi t ào k è :2.8 #0.055 @Hi_Thỏ_Khờ
+h āi t ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
+h āi t ào h é :2.8 #0.055 @Hi_Thỏ_Khờ
+h āi t ào k è :2.8 #0.055 @Hi_Thỏ_Khờ
+h āi t ǎo h ē :2.8 #0.055 @Hi_Thỏ_Khờ
+h āi t ǎo h é :2.8 #0.055 @Hi_Thỏ_Khờ
+h āi t ǎo k è :2.8 #0.055 @Hi_Thỏ_Khờ
+h āi d ào k è :2.8 #0.055 @Hi_Thỏ_Khờ
+h āi d ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
+h āi h ǎo h ē :2.8 #0.055 @Hi_Thỏ_Khờ
+h āi h ǎo h é :2.8 #0.055 @Hi_Thỏ_Khờ
+h āi h ǎo k è :2.8 #0.055 @Hi_Thỏ_Khờ
+h ái t ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
+h ài t ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
+h āi h òu k ē :2.8 #0.055 @Hi_Thỏ_Khờ
+h āi h òu h é :2.8 #0.055 @Hi_Thỏ_Khờ
+h āi t uǒ h é :2.8 #0.055 @Hi_Thỏ_Khờ
+h āi t uǒ k è :2.8 #0.055 @Hi_Thỏ_Khờ
+h ǎo h ē ēi :2.9 #0.045 @Thỏ_Khờ_ơi
+h ǎo h é ēi :2.9 #0.045 @Thỏ_Khờ_ơi
+h ǎo k è ēi :2.9 #0.045 @Thỏ_Khờ_ơi
+h ǎo h ē er :2.9 #0.045 @Thỏ_Khờ_ơi
+h ǎo h ē ér :2.9 #0.045 @Thỏ_Khờ_ơi
+h ǎo h ēi :2.8 #0.055 @Thỏ_Khờ_ơi
+h ǎo h éi :2.8 #0.055 @Thỏ_Khờ_ơi
+t ào h ē ēi :2.9 #0.045 @Thỏ_Khờ_ơi
+t ào h ēi :2.8 #0.055 @Thỏ_Khờ_ơi
+t ào k è ēi :2.9 #0.045 @Thỏ_Khờ_ơi
+t ǎo h é ēi :2.9 #0.045 @Thỏ_Khờ_ơi
+d ào k è ēi :2.9 #0.045 @Thỏ_Khờ_ơi
+d ào h ēi :2.8 #0.055 @Thỏ_Khờ_ơi
+d ào h é ēi :2.9 #0.045 @Thỏ_Khờ_ơi
+T AO1 K ER1 ER1 :2.8 #0.055 @Thỏ_Khờ_ơi
+T AO1 HH ER1 ER1 :2.8 #0.055 @Thỏ_Khờ_ơi
+T AO1 K ER1 OY1 :2.8 #0.055 @Thỏ_Khờ_ơi
+q iāo k è h é :2.9 #0.045 @Chào_Thỏ_Khờ
+q iāo h ǎo h é :2.9 #0.045 @Chào_Thỏ_Khờ
+q iāo t ào h ē :2.9 #0.045 @Chào_Thỏ_Khờ
+q iāo d ào k è :2.9 #0.045 @Chào_Thỏ_Khờ
+q iáo k è h é :2.9 #0.045 @Chào_Thỏ_Khờ
+q iáo h ǎo h ē :2.9 #0.045 @Chào_Thỏ_Khờ
+ch áo h ǎo h ē :2.8 #0.055 @Chào_Thỏ_Khờ
+ch áo h ǎo h é :2.8 #0.055 @Chào_Thỏ_Khờ
+ch áo h ǎo k è :2.8 #0.055 @Chào_Thỏ_Khờ
+ch áo t ào h ē :2.8 #0.055 @Chào_Thỏ_Khờ
+ch áo t ào k è :2.8 #0.055 @Chào_Thỏ_Khờ
+ch áo d ào k è :2.8 #0.055 @Chào_Thỏ_Khờ
+ch ào h ǎo h ē :2.8 #0.055 @Chào_Thỏ_Khờ
+ch ào t ào h ē :2.8 #0.055 @Chào_Thỏ_Khờ
+CH AW1 T AO1 K ER1 :2.8 #0.055 @Chào_Thỏ_Khờ
+CH AW1 T AO1 HH ER1 :2.8 #0.055 @Chào_Thỏ_Khờ
+CH AW1 T AA1 K ER1 :2.8 #0.055 @Chào_Thỏ_Khờ
+h ǎo h ěn n ián w ēi :3.5 #0.012 @Motor_Forward
+h ǎo h ěn t iàn l ēn :3.4 #0.015 @Motor_Forward
+h ǎo h é t iàn l ēn :3.4 #0.015 @Motor_Forward
+h ǎo k è t iàn l ēn :3.4 #0.015 @Motor_Forward
+d ào k è t iàn l ēn :3.4 #0.015 @Motor_Forward
+t ào h ē t iàn l ēn :3.4 #0.015 @Motor_Forward
+T AO1 K ER1 T IY1 N L EH1 N :3.4 #0.015 @Motor_Forward
+d ào k ě n éng d ā y í :3.6 #0.008 @Motor_Backward
+d ào k ě l uì l ài :3.4 #0.015 @Motor_Backward
+d ào k è l uì l ài :3.4 #0.015 @Motor_Backward
+h ǎo h é l uì l ài :3.4 #0.015 @Motor_Backward
+h ǎo k è l uì l ài :3.4 #0.015 @Motor_Backward
+t ào h ē l uì l ài :3.4 #0.015 @Motor_Backward
+T AO1 K ER1 L UW1 Y L AY1 :3.4 #0.015 @Motor_Backward
+h ǎo h é g uān y ī j iā :3.5 #0.015 @Motor_Left
+h ǎo k è g uān y ī j iā :3.5 #0.015 @Motor_Left
+h ǎo h é g uāi zh ái :3.4 #0.015 @Motor_Left
+h ǎo k è g uāi zh ái :3.4 #0.015 @Motor_Left
+d ào k è g uāi zh ái :3.4 #0.015 @Motor_Left
+t ào h ē g uāi zh ái :3.4 #0.015 @Motor_Left
+T AO1 K ER1 K W AY1 CH AY1 :3.4 #0.015 @Motor_Left
+h ǎo k è h uān y ī f àn :3.5 #0.015 @Motor_Right
+h ǎo h é h uān y ī f àn :3.5 #0.015 @Motor_Right
+h ǎo h é g uāi f ǎi :3.4 #0.015 @Motor_Right
+h ǎo k è g uāi f ǎi :3.4 #0.015 @Motor_Right
+d ào k è g uāi f ǎi :3.4 #0.015 @Motor_Right
+t ào h ē g uāi f ǎi :3.4 #0.015 @Motor_Right
+T AO1 K ER1 K W AY1 F AY1 :3.4 #0.015 @Motor_Right
+d ào k è g ēn d ōu :3.4 #0.015 @Motor_Nod
+h ǎo h é g ēn d ōu :3.4 #0.015 @Motor_Nod
+h ǎo k è g ēn d ōu :3.4 #0.015 @Motor_Nod
+t ào h ē g ēn d ōu :3.4 #0.015 @Motor_Nod
+d ào k è g è d òu :3.4 #0.015 @Motor_Nod
+h ǎo h é g è d òu :3.4 #0.015 @Motor_Nod
+T AO1 K ER1 G AH1 T D AW1 :3.4 #0.015 @Motor_Nod
+h ǎo h ē n èi g uó :3.5 #0.012 @Motor_Dance
+h ǎo h é n èi g uó :3.5 #0.012 @Motor_Dance
+h ǎo k è n èi g uó :3.5 #0.012 @Motor_Dance
+d ào k è n èi g uó :3.5 #0.012 @Motor_Dance
+h ǎo h é n iá m uá :3.4 #0.015 @Motor_Dance
+h ǎo k è n iá m uá :3.4 #0.015 @Motor_Dance
+d ào k è n iá m uá :3.4 #0.015 @Motor_Dance
+t ào h ē n iá m uá :3.4 #0.015 @Motor_Dance
+T AO1 K ER1 N AY1 M UW1 AA0 :3.4 #0.015 @Motor_Dance
+h ǎo g è zh ēn d e :3.4 #0.015 @Thỏ_Khờ_dừng_lại
+h ǎo h é zh ēn d e :3.4 #0.015 @Thỏ_Khờ_dừng_lại
+h ǎo k è zh ēn d e :3.4 #0.015 @Thỏ_Khờ_dừng_lại
+h ǎo h é y íng l ài :3.4 #0.015 @Thỏ_Khờ_dừng_lại
+h ǎo k è y íng l ài :3.4 #0.015 @Thỏ_Khờ_dừng_lại
+d ào k è y íng l ài :3.4 #0.015 @Thỏ_Khờ_dừng_lại
+t ào h ē y íng l ài :3.4 #0.015 @Thỏ_Khờ_dừng_lại
+T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
 """.trimIndent() + "\n"
 
         @Volatile
@@ -1207,18 +1182,18 @@ T AO1 HH ER1 Y IH1 NG L AY1 @Thỏ_Khờ_dừng_lại
                 .putInt(KEY_KW_SCHEMA_VER, CURRENT_KW_SCHEMA_VERSION)
                 .putInt(KEY_MIC_ROUTE, 2)
                 .putInt(KEY_SW_GAIN_X10, 10)
-                .putFloat(KEY_SCORE, 2.4f)
-                .putFloat(KEY_THRESHOLD, 0.09f)
+                .putFloat(KEY_SCORE, 2.8f)
+                .putFloat(KEY_THRESHOLD, 0.055f)
                 .apply()
-            Log.i(TAG, "Upgraded keywords/audio schema to v$CURRENT_KW_SCHEMA_VERSION (MIC_STEREO right_ADC3 + 1.0x gain + 0.09 threshold)")
+            Log.i(TAG, "Upgraded keywords/audio schema to v$CURRENT_KW_SCHEMA_VERSION (Hi Tho Kho calibrated + right_ADC3 + 1.0x gain)")
         }
         return modelDir
     }
 
     private fun createSpotterFromPrefs(modelDir: File): Long {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val score = prefs.getFloat(KEY_SCORE, 2.4f)
-        val threshold = prefs.getFloat(KEY_THRESHOLD, 0.09f)
+        val score = prefs.getFloat(KEY_SCORE, 2.8f)
+        val threshold = prefs.getFloat(KEY_THRESHOLD, 0.055f)
         return MinaKwsNative.nativeCreate(
             File(modelDir, "encoder.int8.onnx").absolutePath,
             File(modelDir, "decoder.onnx").absolutePath,
@@ -1436,6 +1411,7 @@ T AO1 HH ER1 Y IH1 NG L AY1 @Thỏ_Khờ_dừng_lại
                 // Giúp phòng yên tĩnh hạ CPU giải mã ONNX xuống ~1-2% mà vẫn giữ trọn âm tiết đầu ("Hi" / "Thỏ").
                 var noiseFloor = 0f
                 var framesSeen = 0
+                var gateOpenFrames = 0
                 var gateOpen = true
                 isAudioGateOpen = true
                 val preRollSlots = 5 // 5 * 60ms = 300ms
@@ -1526,18 +1502,21 @@ T AO1 HH ER1 Y IH1 NG L AY1 @Thỏ_Khờ_dừng_lại
 
                     val meanAbs = sumAbs.toFloat() / monoCount.coerceAtLeast(1)
                     framesSeen++
+                    if (gateOpen) gateOpenFrames++ else gateOpenFrames = 0
                     if (noiseFloor <= 0f) {
                         noiseFloor = meanAbs.coerceIn(20f, 1500f)
                     } else if (!gateOpen || framesSeen <= 20) {
-                        // Chỉ học nền ồn khi cổng đang ngủ (hoặc 1.2s khởi động đầu), tránh giọng nói kéo nền ồn tăng theo
+                        // Học nhanh nền ồn phòng khi cổng đang ngủ (hoặc 1.2s đầu)
                         if (meanAbs <= noiseFloor * 1.45f + 25f) {
                             noiseFloor = (noiseFloor * 0.90f + meanAbs * 0.10f).coerceIn(20f, 1800f)
                         } else {
                             noiseFloor = (noiseFloor * 0.996f + meanAbs * 0.004f).coerceIn(20f, 1800f)
                         }
                     } else if (meanAbs < noiseFloor) {
-                        // Nếu phòng im hẳn đi lúc cổng đang mở -> hạ nhanh về nền thật
                         noiseFloor = (noiseFloor * 0.92f + meanAbs * 0.08f).coerceIn(20f, 1800f)
+                    } else if (gateOpenFrames > 40 && meanAbs < noiseFloor * 3.0f + 180f) {
+                        // Nếu phòng tăng độ ồn nền ổn định (quạt/máy lạnh) > 2.4s -> tự thích nghi chậm để cổng đóng lại tiết kiệm CPU
+                        noiseFloor = (noiseFloor * 0.985f + meanAbs * 0.015f).coerceIn(20f, 1800f)
                     }
                     lastNoiseFloor = noiseFloor.toInt()
 
