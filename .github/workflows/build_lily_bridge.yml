@@ -31,19 +31,19 @@ jobs:
       - name: Build Pure Native Release APK (armeabi-v7a)
         run: |
           gradle -p lily_bridge assembleRelease --no-daemon --stacktrace
-          cp lily_bridge/app/build/outputs/apk/release/app-release.apk Mina_Lily_Bridge_v1.1.0_release.apk
-          ls -lh Mina_Lily_Bridge_v1.1.0_release.apk
+          cp lily_bridge/app/build/outputs/apk/release/app-release.apk Mina_Lily_Bridge_v1.2.0_release.apk
+          ls -lh Mina_Lily_Bridge_v1.2.0_release.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Mina_Lily_Bridge_v1.1.0_release
-          path: Mina_Lily_Bridge_v1.1.0_release.apk
+          name: Mina_Lily_Bridge_v1.2.0_release
+          path: Mina_Lily_Bridge_v1.2.0_release.apk
 
       - name: Publish Release Asset for Direct Download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: lily-bridge-v1.1.0
-          name: "Mina Lily Bridge v1.1.0 (Lily-Default Mic Mode + 18 AI Tutors + HTTP/MCP Query Server + ROSA)"
-          files: Mina_Lily_Bridge_v1.1.0_release.apk
+          tag_name: lily-bridge-v1.2.0
+          name: "Mina Lily Bridge v1.2.0 (MCP Music Library No-YouTube + Native Power Off Dialog + Deep Power-Save + Floating Pill + Auto-Boot Lily Chat)"
+          files: Mina_Lily_Bridge_v1.2.0_release.apk
           prerelease: false

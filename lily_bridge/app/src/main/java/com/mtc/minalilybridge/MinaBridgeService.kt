@@ -14,6 +14,8 @@ import android.content.pm.ActivityInfo
 import android.database.ContentObserver
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
@@ -21,6 +23,7 @@ import android.media.MediaRecorder
 import android.media.ToneGenerator
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -32,7 +35,14 @@ import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import kotlin.math.abs
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -62,6 +72,8 @@ class MinaBridgeService : Service() {
         const val KEY_KW_SCHEMA_VER = "kw_schema_ver"
         const val KEY_KWS_MIGRATED_V11 = "kws_default_off_v11"
         const val KEY_AUTO_OPEN_LILY_ON_TUTOR = "auto_open_lily_on_tutor"
+        const val KEY_AUTO_LAUNCH_LILY_BOOT = "auto_launch_lily_boot"
+        const val KEY_SHOW_FLOATING_PILL = "show_floating_power_pill"
 
         const val ACTION_START_LISTENING = "com.mtc.mina_lily_bridge.START_LISTENING"
         const val ACTION_PAUSE_LISTENING = "com.mtc.mina_lily_bridge.PAUSE_LISTENING"
@@ -70,6 +82,12 @@ class MinaBridgeService : Service() {
         const val ACTION_YIELD_30S = "com.mtc.mina_lily_bridge.YIELD_30S"
         const val ACTION_MOTOR_CMD = "com.mtc.mina_lily_bridge.MOTOR_CMD"
         const val ACTION_APPLY_ROTATION_LOCK = "com.mtc.mina_lily_bridge.APPLY_ROTATION_LOCK"
+        const val ACTION_BOOT_LAUNCH_LILY = "com.mtc.mina_lily_bridge.BOOT_LAUNCH_LILY"
+        const val ACTION_POWER_SAVE = "com.mtc.mina_lily_bridge.POWER_SAVE"
+        const val ACTION_SCREEN_OFF = "com.mtc.mina_lily_bridge.SCREEN_OFF"
+        const val ACTION_POWER_OFF = "com.mtc.mina_lily_bridge.POWER_OFF"
+        const val ACTION_MUSIC_CMD = "com.mtc.mina_lily_bridge.MUSIC_CMD"
+        const val ACTION_UPDATE_FLOATING_PILL = "com.mtc.mina_lily_bridge.UPDATE_FLOATING_PILL"
         const val ACTION_UI_UPDATE = "com.mtc.mina_lily_bridge.UI_UPDATE"
 
         const val LILY_PKG = "com.sensornotes.xiaozhi"
@@ -169,6 +187,10 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
         var lastPeakLevel: Int = 0
             private set
 
+        @Volatile
+        var activeMusicLibrary: MinaMusicLibrary? = null
+            private set
+
         fun getKeywordsFile(context: Context): File {
             val dir = File(context.filesDir, "mina_kws")
             if (!dir.exists()) dir.mkdirs()
@@ -186,13 +208,25 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
     private var forceYieldUntilMs: Long = 0L
 
     private var orchestratorThread: Thread? = null
+    private var musicLibrary: MinaMusicLibrary? = null
     private var mcpServer: MinaLocalMcpServer? = null
     private var cpuWakeLock: PowerManager.WakeLock? = null
     private lateinit var audioManager: AudioManager
     private lateinit var windowManager: WindowManager
     private var landscapeOverlayView: View? = null
+    private var floatingPillView: TextView? = null
+    private var quickPanelView: View? = null
+    private var blackoutOverlayView: View? = null
+    private var isDeepPowerSaveActive: Boolean = false
     private var rotationWatchRegistered = false
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val batteryRefreshRunnable = object : Runnable {
+        override fun run() {
+            updateFloatingPillText()
+            mainHandler.postDelayed(this, 30_000L)
+        }
+    }
 
     private val rotationSettingsObserver = object : ContentObserver(mainHandler) {
         override fun onChange(selfChange: Boolean) {
@@ -211,55 +245,125 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         createNotificationChannel()
-        startForeground(NOTIF_ID, buildNotification("Đang khởi tạo cầu nối Mina -> Lily VIP..."))
+        startForeground(NOTIF_ID, buildNotification("Lily VIP • 18 Gia sư, Kho Nhạc & Nguồn sẵn sàng"))
 
-        acquireCpuWakeLock()
         registerRotationWatchers()
         applyRotationLockPolicy()
         VisbotMotorController.onFrontSensorPressed = { sensorId ->
-            Log.i(TAG, "Physical Visbot touch/button pressed ($sensorId) -> waking Lily VIP")
-            if (workerRunning.get()) {
+            Log.i(TAG, "Physical Visbot touch/button pressed ($sensorId)")
+            if (blackoutOverlayView != null) {
+                mainHandler.post { exitBlackoutOverlay() }
+            } else if (workerRunning.get()) {
                 manualWakeRequested.set(true)
             } else {
                 triggerLilyConversation("Chạm nút thân máy ($sensorId)")
             }
         }
         VisbotMotorController.init(applicationContext)
-        mcpServer = MinaLocalMcpServer(applicationContext).also { it.start() }
+
+        val lib = MinaMusicLibrary(applicationContext) {
+            mainHandler.post {
+                updateFloatingPillText()
+                broadcastUiUpdate()
+            }
+        }
+        musicLibrary = lib
+        activeMusicLibrary = lib
+
+        mcpServer = MinaLocalMcpServer(
+            appContext = applicationContext,
+            musicLibrary = lib,
+            onPowerSave = {
+                mainHandler.post { enterBlackoutOverlay(deepPowerSave = true) }
+                "Đã vào chế độ Tiết kiệm pin sâu."
+            },
+            onScreenOff = {
+                mainHandler.post { enterBlackoutOverlay(deepPowerSave = false) }
+                "Đã tắt màn hình."
+            },
+            onPowerOff = {
+                mainHandler.post { performPowerOffFromService() }
+                "Đã mở bảng Tắt nguồn hệ thống."
+            }
+        ).also { it.start() }
 
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (!prefs.getBoolean(KEY_KWS_MIGRATED_V11, false)) {
-            // v1.1.0: Nhường hoàn toàn Mic cho từ khóa đánh thức mặc định của Lily VIP
+            // Nhường hoàn toàn Mic cho từ khóa đánh thức mặc định của Lily VIP
             prefs.edit()
                 .putBoolean(KEY_ENABLED, false)
                 .putBoolean(KEY_KWS_MIGRATED_V11, true)
                 .apply()
-            Log.i(TAG, "Migrated to v1.1.0 Lily-default mode: offline Mina KWS disabled, Mic 100% yielded to Lily")
+            Log.i(TAG, "Migrated to Lily-default mode: offline Mina KWS disabled, Mic 100% yielded to Lily")
         }
         if (prefs.getBoolean(KEY_ENABLED, false)) {
             startWorkerIfNeeded()
         } else {
+            // Không giữ CPU WakeLock khi ở chế độ chờ Lily mặc định -> tiết kiệm pin vượt trội
+            releaseCpuWakeLock()
             val active = MinaTutorCatalog.getActive(applicationContext)
-            updateState(STATE_PAUSED, "Chế độ Lily mặc định (Mic nhường 100%) • Gia sư: ${active.shortName}")
+            updateState(STATE_PAUSED, "Lily mặc định • 18 Gia sư, Kho Nhạc & Nguồn • ${active.shortName}")
         }
+
+        applyFloatingPillPolicy()
+        mainHandler.postDelayed(batteryRefreshRunnable, 5_000L)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         applyRotationLockPolicy()
+        applyFloatingPillPolicy()
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         when (intent?.action) {
+            ACTION_BOOT_LAUNCH_LILY -> {
+                if (prefs.getBoolean(KEY_AUTO_LAUNCH_LILY_BOOT, true)) {
+                    Log.i(TAG, "Boot completed -> scheduling auto-launch of Lily chat UI")
+                    mainHandler.postDelayed({ launchLilyChatScreen() }, 4500L)
+                }
+                if (prefs.getBoolean(KEY_ENABLED, false)) {
+                    startWorkerIfNeeded()
+                }
+            }
+            ACTION_POWER_SAVE -> {
+                mainHandler.post { enterBlackoutOverlay(deepPowerSave = true) }
+            }
+            ACTION_SCREEN_OFF -> {
+                mainHandler.post { enterBlackoutOverlay(deepPowerSave = false) }
+            }
+            ACTION_POWER_OFF -> {
+                mainHandler.post { performPowerOffFromService() }
+            }
+            ACTION_UPDATE_FLOATING_PILL -> {
+                applyFloatingPillPolicy()
+            }
+            ACTION_MUSIC_CMD -> {
+                val mAct = intent.getStringExtra("music_action") ?: ""
+                val cat = intent.getStringExtra("category") ?: ""
+                val lib = musicLibrary
+                if (lib != null) {
+                    when (mAct) {
+                        "play_cat" -> lib.playCategoryAsync(cat) { msg ->
+                            Toast.makeText(applicationContext, msg.substringBefore(" ("), Toast.LENGTH_SHORT).show()
+                        }
+                        "next" -> lib.next(0L)
+                        "previous" -> lib.previous(0L)
+                        "pause" -> lib.pause()
+                        "resume" -> lib.resume()
+                        "stop" -> lib.stop()
+                    }
+                }
+            }
             ACTION_APPLY_ROTATION_LOCK -> {
                 applyRotationLockPolicy()
                 if (!prefs.getBoolean(KEY_ENABLED, false)) {
                     val active = MinaTutorCatalog.getActive(applicationContext)
-                    updateState(STATE_PAUSED, "Chế độ Lily mặc định (Mic nhường 100%) • Gia sư: ${active.shortName}")
+                    updateState(STATE_PAUSED, "Lily mặc định • 18 Gia sư, Kho Nhạc & Nguồn • ${active.shortName}")
                 }
             }
             ACTION_PAUSE_LISTENING -> {
                 prefs.edit().putBoolean(KEY_ENABLED, false).apply()
                 stopWorker()
                 val active = MinaTutorCatalog.getActive(applicationContext)
-                updateState(STATE_PAUSED, "Chế độ Lily mặc định (Mic nhường 100%) • Gia sư: ${active.shortName}")
+                updateState(STATE_PAUSED, "Lily mặc định • 18 Gia sư, Kho Nhạc & Nguồn • ${active.shortName}")
             }
             ACTION_START_LISTENING -> {
                 prefs.edit().putBoolean(KEY_ENABLED, true).apply()
@@ -304,7 +408,7 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
                     startWorkerIfNeeded()
                 } else {
                     val active = MinaTutorCatalog.getActive(applicationContext)
-                    updateState(STATE_PAUSED, "Chế độ Lily mặc định (Mic nhường 100%) • Gia sư: ${active.shortName}")
+                    updateState(STATE_PAUSED, "Lily mặc định • 18 Gia sư, Kho Nhạc & Nguồn • ${active.shortName}")
                 }
             }
         }
@@ -312,11 +416,18 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(batteryRefreshRunnable)
         stopWorker()
         unregisterRotationWatchers()
         updateLandscapeOverlay(false)
+        hideQuickPanel()
+        exitBlackoutOverlay()
+        removeFloatingPill()
         mcpServer?.stop()
         mcpServer = null
+        musicLibrary?.stop()
+        musicLibrary = null
+        activeMusicLibrary = null
         releaseCpuWakeLock()
         super.onDestroy()
     }
@@ -473,6 +584,7 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
 
     private fun startWorkerIfNeeded() {
         if (workerRunning.getAndSet(true)) return
+        acquireCpuWakeLock()
         val t = Thread({ runOrchestratorLoop() }, "MinaKwsOrchestrator")
         orchestratorThread = t
         t.start()
@@ -486,6 +598,479 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
         } catch (_: Throwable) {
         }
         orchestratorThread = null
+        releaseCpuWakeLock()
+    }
+
+    // ---------- Tự mở Lily khi bật máy + Nút nổi % Pin / Tắt nguồn / Kho nhạc ----------
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+
+    @Suppress("DEPRECATION")
+    private fun overlayWindowType(): Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+    } else {
+        WindowManager.LayoutParams.TYPE_PHONE
+    }
+
+    private fun canDrawOverlays(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
+
+    private fun readBatteryPair(): Pair<Int, Boolean> {
+        return try {
+            val bm = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val raw = bm?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = (bm?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100).coerceAtLeast(1)
+            val lvl = if (raw >= 0) (raw * 100) / scale else -1
+            val st = bm?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            val chg = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
+            Pair(lvl, chg)
+        } catch (_: Throwable) {
+            Pair(-1, false)
+        }
+    }
+
+    private fun launchLilyChatScreen() {
+        try {
+            applyRotationLockPolicy()
+            val launch = packageManager.getLaunchIntentForPackage(LILY_PKG)
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                startActivity(launch)
+                Log.i(TAG, "Auto-launched Lily chat UI ($LILY_PKG)")
+            }
+        } catch (e: Throwable) {
+            Log.w(TAG, "launchLilyChatScreen failed: ${e.message}")
+        }
+    }
+
+    private fun applyFloatingPillPolicy() {
+        val show = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SHOW_FLOATING_PILL, true)
+        mainHandler.post {
+            if (show && blackoutOverlayView == null) {
+                showFloatingPill()
+            } else {
+                removeFloatingPill()
+            }
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun showFloatingPill() {
+        if (!canDrawOverlays()) return
+        if (floatingPillView != null) {
+            updateFloatingPillText()
+            return
+        }
+        try {
+            val pill = TextView(applicationContext).apply {
+                textSize = 9.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#00F5A0"))
+                gravity = Gravity.CENTER
+                setPadding(dp(7), dp(3), dp(7), dp(3))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(12).toFloat()
+                    setColor(Color.parseColor("#BB0F172A"))
+                    setStroke(dp(1), Color.parseColor("#8800F5A0"))
+                }
+            }
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                overlayWindowType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.BOTTOM or Gravity.END
+                x = dp(4)
+                y = dp(4)
+                title = "LilyPowerMusicPill"
+            }
+
+            var startX = 0
+            var startY = 0
+            var downRawX = 0f
+            var downRawY = 0f
+            var dragged = false
+            pill.setOnTouchListener { _, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = lp.x
+                        startY = lp.y
+                        downRawX = ev.rawX
+                        downRawY = ev.rawY
+                        dragged = false
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (ev.rawX - downRawX).toInt()
+                        val dy = (ev.rawY - downRawY).toInt()
+                        if (abs(dx) > 6 || abs(dy) > 6) {
+                            dragged = true
+                            lp.x = (startX - dx).coerceAtLeast(0)
+                            lp.y = (startY - dy).coerceAtLeast(0)
+                            try { windowManager.updateViewLayout(pill, lp) } catch (_: Throwable) {}
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (!dragged) {
+                            toggleQuickPanel()
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+
+            windowManager.addView(pill, lp)
+            floatingPillView = pill
+            updateFloatingPillText()
+        } catch (t: Throwable) {
+            Log.w(TAG, "showFloatingPill failed: ${t.message}")
+        }
+    }
+
+    private fun updateFloatingPillText() {
+        val pill = floatingPillView ?: return
+        val (lvl, chg) = readBatteryPair()
+        val playing = musicLibrary?.isPlaying == true
+        val prefix = when {
+            playing -> "♫"
+            chg -> "⚡"
+            else -> "⏻"
+        }
+        val label = if (lvl >= 0) "$prefix $lvl%" else "$prefix Nguồn"
+        val accent = when {
+            playing -> Color.parseColor("#38BDF8")
+            chg || lvl >= 50 -> Color.parseColor("#00F5A0")
+            lvl in 21..49 -> Color.parseColor("#FACC15")
+            lvl in 0..20 -> Color.parseColor("#EF4444")
+            else -> Color.WHITE
+        }
+        pill.text = label
+        pill.setTextColor(accent)
+        (pill.background as? GradientDrawable)?.setStroke(dp(1), accent)
+    }
+
+    private fun removeFloatingPill() {
+        val v = floatingPillView ?: return
+        floatingPillView = null
+        try { windowManager.removeViewImmediate(v) } catch (_: Throwable) {}
+    }
+
+    private fun toggleQuickPanel() {
+        if (quickPanelView != null) {
+            hideQuickPanel()
+        } else {
+            showQuickPanel()
+        }
+    }
+
+    private fun hideQuickPanel() {
+        val v = quickPanelView ?: return
+        quickPanelView = null
+        try { windowManager.removeViewImmediate(v) } catch (_: Throwable) {}
+    }
+
+    private fun showQuickPanel() {
+        if (!canDrawOverlays()) return
+        hideQuickPanel()
+        val (lvl, chg) = readBatteryPair()
+        val lib = musicLibrary
+        val playing = lib?.isPlaying == true
+        val nowTitle = lib?.currentTitle ?: ""
+
+        fun makeBg(fillHex: String, strokeHex: String = "#334155"): GradientDrawable =
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.parseColor(fillHex))
+                setStroke(dp(1), Color.parseColor(strokeHex))
+            }
+
+        fun makeBtn(textStr: String, fillHex: String, onClick: () -> Unit): Button =
+            Button(applicationContext).apply {
+                text = textStr
+                textSize = 9.5f
+                typeface = Typeface.DEFAULT_BOLD
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                setPadding(dp(4), dp(2), dp(4), dp(2))
+                minHeight = 0
+                minimumHeight = 0
+                background = makeBg(fillHex, fillHex)
+                setOnClickListener { onClick() }
+            }
+
+        val card = LinearLayout(applicationContext).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(7), dp(8), dp(7))
+            background = makeBg("#F20F172A", "#38BDF8")
+        }
+
+        // Header: Pin + Đóng
+        val header = LinearLayout(applicationContext).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val tvTitle = TextView(applicationContext).apply {
+            text = if (lvl >= 0) {
+                "Pin Visbot: $lvl% (${if (chg) "Đang sạc" else "Đang dùng pin"})"
+            } else {
+                "Nguồn & Kho Nhạc Lily"
+            }
+            textSize = 10.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        }
+        header.addView(tvTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val btnClose = makeBtn("✕", "#334155") { hideQuickPanel() }
+        header.addView(btnClose, LinearLayout.LayoutParams(dp(26), dp(24)))
+        card.addView(header)
+
+        // Hàng 1: Nguồn (Tiết kiệm pin / Tắt màn / Tắt nguồn)
+        val rowPower = LinearLayout(applicationContext).apply { orientation = LinearLayout.HORIZONTAL }
+        rowPower.addView(
+            makeBtn("Tiết kiệm pin", "#0D9488") {
+                hideQuickPanel()
+                enterBlackoutOverlay(deepPowerSave = true)
+            },
+            LinearLayout.LayoutParams(0, dp(30), 1f).apply { rightMargin = dp(4) }
+        )
+        rowPower.addView(
+            makeBtn("Tắt màn hình", "#0284C7") {
+                hideQuickPanel()
+                enterBlackoutOverlay(deepPowerSave = false)
+            },
+            LinearLayout.LayoutParams(0, dp(30), 1f).apply { rightMargin = dp(4) }
+        )
+        rowPower.addView(
+            makeBtn("⏻ Tắt nguồn", "#DC2626") {
+                hideQuickPanel()
+                performPowerOffFromService()
+            },
+            LinearLayout.LayoutParams(0, dp(30), 1f)
+        )
+        card.addView(
+            rowPower,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6)
+            }
+        )
+
+        // Thanh điều khiển nhạc nếu đang phát
+        if (playing) {
+            val tvNow = TextView(applicationContext).apply {
+                text = "♫ $nowTitle"
+                textSize = 9.5f
+                maxLines = 1
+                setTextColor(Color.parseColor("#00F5A0"))
+            }
+            card.addView(
+                tvNow,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(6)
+                }
+            )
+            val rowPlay = LinearLayout(applicationContext).apply { orientation = LinearLayout.HORIZONTAL }
+            rowPlay.addView(
+                makeBtn("⏮ Trước", "#334155") { lib?.previous(0L); hideQuickPanel() },
+                LinearLayout.LayoutParams(0, dp(26), 1f).apply { rightMargin = dp(4) }
+            )
+            rowPlay.addView(
+                makeBtn("⏭ Tiếp", "#334155") { lib?.next(0L); hideQuickPanel() },
+                LinearLayout.LayoutParams(0, dp(26), 1f).apply { rightMargin = dp(4) }
+            )
+            rowPlay.addView(
+                makeBtn("⏹ Tắt nhạc", "#B91C1C") { lib?.stop(); hideQuickPanel() },
+                LinearLayout.LayoutParams(0, dp(26), 1f)
+            )
+            card.addView(
+                rowPlay,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(3)
+                }
+            )
+        }
+
+        // Hàng 2: Kho Nhạc nền nhanh (giữ nguyên khuôn mặt Lily) + 18 Gia sư
+        val rowMusic = LinearLayout(applicationContext).apply { orientation = LinearLayout.HORIZONTAL }
+        val quickItems = listOf(
+            Triple("Thiếu nhi", "#CA8A04") {
+                hideQuickPanel()
+                lib?.playCategoryAsync("thieu_nhi")
+            },
+            Triple("Bolero", "#D97706") {
+                hideQuickPanel()
+                lib?.playCategoryAsync("bolero")
+            },
+            Triple("Nhạc trẻ", "#0891B2") {
+                hideQuickPanel()
+                lib?.playCategoryAsync("nhac_tre")
+            },
+            Triple("Cổ tích", "#7C3AED") {
+                hideQuickPanel()
+                lib?.playCategoryAsync("co_tich")
+            },
+            Triple("18 Gia sư", "#2563EB") {
+                hideQuickPanel()
+                try {
+                    startActivity(Intent(applicationContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Throwable) {}
+            }
+        )
+        for ((i, itm) in quickItems.withIndex()) {
+            rowMusic.addView(
+                makeBtn(itm.first, itm.second, itm.third),
+                LinearLayout.LayoutParams(0, dp(28), 1f).apply {
+                    if (i < quickItems.size - 1) rightMargin = dp(3)
+                }
+            )
+        }
+        card.addView(
+            rowMusic,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6)
+            }
+        )
+
+        val backdrop = FrameLayout(applicationContext).apply {
+            setBackgroundColor(Color.parseColor("#88000000"))
+            setOnClickListener { hideQuickPanel() }
+            addView(
+                card,
+                FrameLayout.LayoutParams(dp(292), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+            )
+        }
+
+        try {
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                overlayWindowType(),
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                title = "LilyQuickPowerPanel"
+            }
+            windowManager.addView(backdrop, lp)
+            quickPanelView = backdrop
+        } catch (t: Throwable) {
+            Log.w(TAG, "showQuickPanel failed: ${t.message}")
+        }
+    }
+
+    private fun enterBlackoutOverlay(deepPowerSave: Boolean) {
+        hideQuickPanel()
+        removeFloatingPill()
+        if (deepPowerSave) {
+            isDeepPowerSaveActive = true
+            musicLibrary?.stop()
+            stopWorker()
+            releaseCpuWakeLock()
+            if (!VisbotMotorController.isInitialized) VisbotMotorController.init(applicationContext)
+            VisbotMotorController.releaseServos()
+            Log.i(TAG, "Entered Deep Power Save mode (WakeLock released + /servo/release)")
+        } else {
+            Log.i(TAG, "Entered Screen Blackout mode (keeping background music)")
+        }
+
+        if (!canDrawOverlays() || blackoutOverlayView != null) return
+        try {
+            val hint = TextView(applicationContext).apply {
+                text = if (deepPowerSave) {
+                    "💤 Chế độ Tiết kiệm pin\nChạm màn hình để đánh thức Lily"
+                } else {
+                    "🌙 Đang phát nhạc tắt màn hình\nChạm bất kỳ đâu để sáng lại"
+                }
+                textSize = 11f
+                setTextColor(Color.parseColor("#CCFFFFFF"))
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+            }
+            val cover = FrameLayout(applicationContext).apply {
+                setBackgroundColor(Color.BLACK)
+                isClickable = true
+                isFocusable = true
+                addView(
+                    hint,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        Gravity.CENTER
+                    )
+                )
+                setOnClickListener { exitBlackoutOverlay() }
+            }
+            hint.postDelayed({ hint.animate().alpha(0f).setDuration(600).start() }, 1800L)
+
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                overlayWindowType(),
+                WindowManager.LayoutParams.FLAG_FULLSCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.OPAQUE
+            ).apply {
+                screenBrightness = 0.0f
+                title = "LilyBlackoutOverlay"
+            }
+            windowManager.addView(cover, lp)
+            blackoutOverlayView = cover
+        } catch (t: Throwable) {
+            Log.w(TAG, "enterBlackoutOverlay failed: ${t.message}")
+        }
+    }
+
+    private fun exitBlackoutOverlay() {
+        val v = blackoutOverlayView
+        blackoutOverlayView = null
+        if (v != null) {
+            try { windowManager.removeViewImmediate(v) } catch (_: Throwable) {}
+        }
+        if (isDeepPowerSaveActive) {
+            isDeepPowerSaveActive = false
+            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (prefs.getBoolean(KEY_ENABLED, false)) {
+                startWorkerIfNeeded()
+            }
+            Log.i(TAG, "Exited Deep Power Save mode")
+        }
+        applyFloatingPillPolicy()
+    }
+
+    private fun performPowerOffFromService() {
+        hideQuickPanel()
+        exitBlackoutOverlay()
+        musicLibrary?.stop()
+        stopWorker()
+        releaseCpuWakeLock()
+        if (!VisbotMotorController.isInitialized) VisbotMotorController.init(applicationContext)
+        VisbotMotorController.releaseServos()
+
+        if (MinaPowerAccessibilityService.isConnected()) {
+            val opened = MinaPowerAccessibilityService.openSystemPowerDialog()
+            if (opened) {
+                Log.i(TAG, "Opened Android GlobalActions Power Off dialog via AccessibilityService")
+                return
+            }
+        }
+
+        Toast.makeText(
+            applicationContext,
+            "Hãy bật mục 'Lily/Mina - Nút Tắt nguồn' trong Trợ năng để tắt nguồn 1 chạm",
+            Toast.LENGTH_LONG
+        ).show()
+        try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Throwable) {
+        }
     }
 
     private fun ensureModelsExtracted(): File {

@@ -189,6 +189,28 @@ object VisbotMotorController {
         return "Đã dừng bánh xe."
     }
 
+    /**
+     * Ngắt lực giữ động cơ cổ servo (/servo/release) khi vào chế độ Tiết kiệm pin / Tắt nguồn.
+     */
+    fun releaseServos(): Boolean {
+        stopInternal()
+        val srv = servoManager ?: return false
+        return try {
+            val ids = try {
+                srv.deviceList?.mapNotNull { it.id }?.takeIf { it.isNotEmpty() }
+            } catch (_: Throwable) {
+                null
+            } ?: listOf("head")
+            srv.release(ids)
+                .done { Log.i(TAG, "ROSA /servo/release succeeded for $ids") }
+                .fail { err -> Log.w(TAG, "ROSA /servo/release failed: ${err?.message}") }
+            true
+        } catch (e: Throwable) {
+            Log.w(TAG, "releaseServos warning: ${e.message}")
+            false
+        }
+    }
+
     private fun stopInternal() {
         try { currentLocomotionPromise?.cancel() } catch (_: Throwable) {}
         currentLocomotionPromise = null

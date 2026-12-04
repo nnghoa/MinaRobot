@@ -34,10 +34,17 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
- * Máy chủ MCP nội bộ siêu nhẹ (JSON-RPC 2.0 HTTP trên 127.0.0.1:8765/mcp)
- * Cung cấp các tiện ích Mina (Radio VOV, trạng thái pin/mạng, mở nhanh ứng dụng) cho Lily VIP.
+ * Máy chủ MCP nội bộ siêu nhẹ (JSON-RPC 2.0 + HTTP Truy vấn trên 127.0.0.1:8765)
+ * Cung cấp 18 Gia sư AI (/tutor), Kho Nhạc Nền không mở YouTube (/music), Nguồn & Tiết kiệm pin (/power),
+ * Điều khiển bánh xe/servo Visbot ROSA (/robot) cho Lily VIP.
  */
-class MinaLocalMcpServer(private val appContext: Context) {
+class MinaLocalMcpServer(
+    private val appContext: Context,
+    val musicLibrary: MinaMusicLibrary,
+    private val onPowerSave: () -> String,
+    private val onScreenOff: () -> String,
+    private val onPowerOff: () -> String
+) {
     companion object {
         private const val TAG = "MinaLocalMcp"
         const val PORT = 8765
@@ -46,18 +53,18 @@ class MinaLocalMcpServer(private val appContext: Context) {
             "vov1" to Pair("Đài VOV1 Thời sự", "https://str.vov.gov.vn/vovlive/vov1vov5Vietnamese.sdp_aac/playlist.m3u8"),
             "vov2" to Pair("Đài VOV2 Văn hóa & Đời sống", "https://str.vov.gov.vn/vovlive/vov2.sdp_aac/playlist.m3u8"),
             "vov3" to Pair("Đài VOV3 Âm nhạc", "https://str.vov.gov.vn/vovlive/vov3.sdp_aac/playlist.m3u8"),
-            "vovgt_hcm" to Pair("VOV Giao thông TP.HCM", "https://str.vov.gov.vn/vovlive/vovGTHCM.sdp_aac/playlist.m3u8"),
-            "vovgt_hn" to Pair("VOV Giao thông Hà Nội", "https://str.vov.gov.vn/vovlive/vovGTHN.sdp_aac/playlist.m3u8")
+            "vovgt_hcm" to Pair("VOV Giao thông TP.HCM", "https://play.vovgiaothong.vn/live/gthcm/playlist.m3u8"),
+            "vovgt_hn" to Pair("VOV Giao thông Hà Nội", "https://play.vovgiaothong.vn/live/gthn/playlist.m3u8")
         )
     }
 
     private val running = AtomicBoolean(false)
     private var serverSocket: ServerSocket? = null
     private val pool = Executors.newCachedThreadPool()
-    private var radioPlayer: MediaPlayer? = null
-    @Volatile
-    var currentRadioTitle: String = ""
-        private set
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    val currentRadioTitle: String
+        get() = musicLibrary.currentTitle
 
     @Volatile
     var lastHttpRequest: String = "Chưa có yêu cầu nào"
@@ -92,45 +99,14 @@ class MinaLocalMcpServer(private val appContext: Context) {
         serverSocket = null
     }
 
-    @Synchronized
     fun playRadio(channelKey: String): String {
-        stopRadio()
         val key = channelKey.trim().lowercase()
         val entry = VOV_STREAMS[key] ?: VOV_STREAMS["vov3"]!!
-        return try {
-            val mp = MediaPlayer()
-            mp.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .build()
-            )
-            mp.setDataSource(entry.second)
-            mp.setOnPreparedListener { it.start() }
-            mp.prepareAsync()
-            radioPlayer = mp
-            currentRadioTitle = entry.first
-            "Đang mở trực tuyến ${entry.first}."
-        } catch (e: Throwable) {
-            currentRadioTitle = ""
-            "Không mở được đài ${entry.first}: ${e.message}"
-        }
+        return musicLibrary.playSingleStream(entry.second, entry.first, "Radio VOV", duckForTtsMs = 1800L)
     }
 
-    @Synchronized
     fun stopRadio(): String {
-        val prev = currentRadioTitle
-        try {
-            radioPlayer?.stop()
-        } catch (_: Throwable) {
-        }
-        try {
-            radioPlayer?.release()
-        } catch (_: Throwable) {
-        }
-        radioPlayer = null
-        currentRadioTitle = ""
-        return if (prev.isNotEmpty()) "Đã tắt $prev." else "Radio đang tắt."
+        return musicLibrary.stop()
     }
 
     private fun handleClient(socket: Socket) {
@@ -204,6 +180,22 @@ class MinaLocalMcpServer(private val appContext: Context) {
                 writeHttpResponse(out, 200, "text/plain; charset=utf-8", replyText)
                 return
             }
+            if (route == "/music" || route.startsWith("/music/")) {
+                val pathQuery = if (route.startsWith("/music/")) {
+                    URLDecoder.decode(route.removePrefix("/music/"), "UTF-8").trim('/')
+                } else ""
+                val replyText = handleHttpMusicQuery(pathQuery, q, bodyStr)
+                writeHttpResponse(out, 200, "text/plain; charset=utf-8", replyText)
+                return
+            }
+            if (route == "/power" || route.startsWith("/power/")) {
+                val pathCmd = if (route.startsWith("/power/")) {
+                    URLDecoder.decode(route.removePrefix("/power/"), "UTF-8").trim('/')
+                } else ""
+                val replyText = handleHttpPowerQuery(pathCmd, q, bodyStr)
+                writeHttpResponse(out, 200, "text/plain; charset=utf-8", replyText)
+                return
+            }
 
             if (method == "GET") {
                 when (route) {
@@ -232,9 +224,11 @@ class MinaLocalMcpServer(private val appContext: Context) {
                         val info = JSONObject()
                             .put("status", "ok")
                             .put("service", "MinaLilyBridge")
-                            .put("version", "1.1.0")
+                            .put("version", "1.2.0")
                             .put("mcpEndpoint", "http://127.0.0.1:$PORT/mcp")
                             .put("tutorEndpoint", "http://127.0.0.1:$PORT/tutor")
+                            .put("musicEndpoint", "http://127.0.0.1:$PORT/music")
+                            .put("powerEndpoint", "http://127.0.0.1:$PORT/power")
                             .put("robotEndpoint", "http://127.0.0.1:$PORT/robot")
                             .put("activeTutorId", activeTutor.id)
                             .put("activeTutorName", activeTutor.name)
@@ -244,6 +238,8 @@ class MinaLocalMcpServer(private val appContext: Context) {
                             .put("lastTrigger", MinaBridgeService.lastTriggerInfo)
                             .put("lastHttpRequest", lastHttpRequest)
                             .put("radioPlaying", currentRadioTitle)
+                            .put("musicGenre", musicLibrary.currentGenre)
+                            .put("powerDialogReady", MinaPowerAccessibilityService.isConnected())
                         writeHttpResponse(out, 200, "application/json; charset=utf-8", info.toString())
                         return
                     }
@@ -318,15 +314,54 @@ class MinaLocalMcpServer(private val appContext: Context) {
         }
     }
 
+    private fun handleHttpMusicQuery(pathQuery: String, q: Map<String, String>, bodyStr: String): String {
+        val cat = q["category"] ?: q["genre"] ?: ""
+        val raw = pathQuery.ifBlank {
+            extractQueryParam(q, bodyStr, listOf("q", "query", "song", "music", "category", "genre", "action", "cmd", "text", "input"))
+        }
+        return musicLibrary.handleVoiceOrQuery(raw, cat, duckForTtsMs = 2200L)
+    }
+
+    private fun handleHttpPowerQuery(pathCmd: String, q: Map<String, String>, bodyStr: String): String {
+        val raw = pathCmd.ifBlank {
+            extractQueryParam(q, bodyStr, listOf("action", "cmd", "power", "q", "query", "text"))
+        }
+        val norm = MinaTutorCatalog.normalize(raw)
+        return when {
+            norm.contains("shutdown") || norm.contains("tat nguon") || norm.contains("tat may") || norm.contains("tat robot") || norm == "off" -> {
+                mainHandler.postDelayed({ onPowerOff() }, 1500L)
+                "Đang mở bảng Tắt nguồn gốc của Android ngay sau câu chào tạm biệt — anh chạm 'Tắt nguồn' để tắt hẳn robot. Hãy chào tạm biệt thật ngắn."
+            }
+            norm.contains("power save") || norm.contains("power_save") || norm.contains("tiet kiem") || norm.contains("ngu sau") || norm.contains("di ngu") || norm == "sleep" -> {
+                mainHandler.postDelayed({ onPowerSave() }, 1500L)
+                "Đang bật chế độ Tiết kiệm pin sâu (tắt màn hình, nhả WakeLock & thả cổ servo; chạm màn hình để đánh thức). Hãy chào ngắn 1 câu rồi nghỉ."
+            }
+            norm.contains("screen") || norm.contains("tat man") || norm.contains("toi man") -> {
+                mainHandler.postDelayed({ onScreenOff() }, 1200L)
+                "Đang tắt tối màn hình tiết kiệm điện (nhạc vẫn phát bình thường, chạm màn hình để sáng lại)."
+            }
+            else -> readRobotStatus()
+        }
+    }
+
     private fun handleHttpRobotQuery(pathCmd: String, q: Map<String, String>, bodyStr: String): String {
         val raw = pathCmd.ifBlank {
-            extractQueryParam(q, bodyStr, listOf("cmd", "action", "move", "head", "direction", "radio", "app", "q", "query", "text"))
+            extractQueryParam(q, bodyStr, listOf("cmd", "action", "move", "head", "direction", "radio", "music", "power", "app", "q", "query", "text"))
         }
         val dur = q["durationMs"]?.toLongOrNull() ?: 1200L
         val norm = MinaTutorCatalog.normalize(raw)
         return when {
             norm.isEmpty() || norm.contains("status") || norm.contains("pin") || norm.contains("trang thai") ->
                 readRobotStatus()
+            norm.contains("shutdown") || norm.contains("tat nguon") || norm.contains("tat may") || norm.contains("tat robot") ||
+                norm.contains("tiet kiem") || norm.contains("ngu sau") || norm.contains("tat man") ->
+                handleHttpPowerQuery(raw, q, bodyStr)
+            norm.contains("nhac") || norm.contains("bolero") || norm.contains("thieu nhi") || norm.contains("co tich") ||
+                norm.contains("lofi") || norm.contains("ru ngu") || norm.contains("thien") || norm.contains("dan ca") ||
+                norm.contains("trinh") || norm.contains("khong loi") || norm.contains("remix") ||
+                norm.contains("bai tiep") || norm == "next" || norm.contains("bai truoc") || norm == "previous" ||
+                norm.contains("tat nhac") || norm.contains("dung nhac") ->
+                musicLibrary.handleVoiceOrQuery(raw, "", duckForTtsMs = 2200L)
             norm.contains("dance") || norm.contains("nhay") || norm.contains("mua") -> {
                 if (!VisbotMotorController.isInitialized) VisbotMotorController.init(appContext)
                 VisbotMotorController.dance()
@@ -374,7 +409,7 @@ class MinaLocalMcpServer(private val appContext: Context) {
                 if (!VisbotMotorController.isInitialized) VisbotMotorController.init(appContext)
                 VisbotMotorController.stop()
             }
-            else -> "Lệnh robot sẵn có: forward/tien, backward/lui, left/trai, right/phai, nod/gat, dance/nhay, stop/dung, vov1..vov3, smarttube, zingmp3, status. (Nhận: $raw)"
+            else -> "Lệnh robot sẵn có: forward/tien, backward/lui, left/trai, right/phai, nod/gat, dance/nhay, stop/dung, nhac thieu nhi/bolero/nhac tre, tat nhac, tat nguon, tiet kiem pin, smarttube/youtube, status. (Nhận: $raw)"
         }
     }
 
@@ -424,7 +459,7 @@ class MinaLocalMcpServer(private val appContext: Context) {
                                 "serverInfo",
                                 JSONObject()
                                     .put("name", "MinaLilyBridge")
-                                    .put("version", "1.1.0")
+                                    .put("version", "1.2.0")
                             )
                     )
             }
@@ -607,6 +642,55 @@ class MinaLocalMcpServer(private val appContext: Context) {
         )
         arr.put(
             JSONObject()
+                .put("name", "mina_music_play")
+                .put(
+                    "description",
+                    "KHO NHẠC NỀN CHÍNH CỦA ROBOT — phát nhạc trực tiếp trên loa và GIỮ NGUYÊN KHUÔN MẶT LILY (KHÔNG mở YouTube!). " +
+                        "Hỗ trợ 11 thể loại: thieu_nhi (Nhạc thiếu nhi), bolero (Zing Bolero 24/7 & Nhạc vàng), nhac_tre (Chạm Radio / V-Pop), " +
+                        "nhac_remix, nhac_trinh, khong_loi, lofi_chill, ru_ngu, nhac_thien, que_huong, co_tich (216 truyện cổ tích) và tìm theo tên bài/ca sĩ."
+                )
+                .put(
+                    "inputSchema",
+                    JSONObject()
+                        .put("type", "object")
+                        .put(
+                            "properties",
+                            JSONObject()
+                                .put("category", JSONObject().put("type", "string").put("description", "Mã thể loại: thieu_nhi, bolero, nhac_tre, nhac_remix, nhac_trinh, khong_loi, lofi_chill, ru_ngu, nhac_thien, que_huong, co_tich"))
+                                .put("query", JSONObject().put("type", "string").put("description", "Tên bài hát, ca sĩ hoặc thể loại nhạc muốn nghe"))
+                        )
+                )
+        )
+        arr.put(
+            JSONObject()
+                .put("name", "mina_music_control")
+                .put("description", "Điều khiển kho nhạc nền: next (bài tiếp), previous (bài trước), pause (tạm dừng), resume (phát tiếp), stop (tắt nhạc), status.")
+                .put(
+                    "inputSchema",
+                    JSONObject()
+                        .put("type", "object")
+                        .put(
+                            "properties",
+                            JSONObject().put("action", JSONObject().put("type", "string").put("description", "next, previous, pause, resume, stop, status"))
+                        )
+                )
+        )
+        arr.put(
+            JSONObject()
+                .put("name", "mina_robot_power")
+                .put("description", "Quản lý pin & nguồn điện robot Visbot: battery_status (xem % pin), power_save (ngủ sâu tiết kiệm pin), screen_off (tắt màn hình giữ nhạc), shutdown (mở bảng Tắt nguồn gốc Android).")
+                .put(
+                    "inputSchema",
+                    JSONObject()
+                        .put("type", "object")
+                        .put(
+                            "properties",
+                            JSONObject().put("action", JSONObject().put("type", "string").put("description", "battery_status, power_save, screen_off, shutdown"))
+                        )
+                )
+        )
+        arr.put(
+            JSONObject()
                 .put("name", "mina_visbot_dance")
                 .put("description", "Cho robot Visbot nhảy múa vui nhộn kết hợp xoay bánh xe và gật đầu")
                 .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject()))
@@ -652,6 +736,13 @@ class MinaLocalMcpServer(private val appContext: Context) {
                 if (!VisbotMotorController.isInitialized) VisbotMotorController.init(appContext)
                 VisbotMotorController.head(args.optString("action", "nod"))
             }
+            "mina_music_play" -> musicLibrary.handleVoiceOrQuery(
+                args.optString("query", ""),
+                args.optString("category", ""),
+                duckForTtsMs = 2200L
+            )
+            "mina_music_control" -> musicLibrary.handleVoiceOrQuery(args.optString("action", "status"), "", duckForTtsMs = 1500L)
+            "mina_robot_power" -> handleHttpPowerQuery(args.optString("action", "battery_status"), emptyMap(), "")
             "mina_visbot_dance" -> {
                 if (!VisbotMotorController.isInitialized) VisbotMotorController.init(appContext)
                 VisbotMotorController.dance()

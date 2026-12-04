@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mina_power_accessibility_label">Lily/Mina - Nút Tắt nguồn</string>
+    <string name="mina_power_accessibility_desc">Cho phép robot Lily Visbot mở bảng Tắt nguồn gốc của hệ điều hành Android bằng 1 chạm hoặc giọng nói.</string>
+</resources>

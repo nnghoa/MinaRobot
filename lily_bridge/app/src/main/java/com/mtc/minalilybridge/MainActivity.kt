@@ -118,10 +118,19 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun sendServiceAction(action: String, move: String? = null, head: String? = null, durationMs: Long = 1000L) {
+    private fun sendServiceAction(
+        action: String,
+        move: String? = null,
+        head: String? = null,
+        durationMs: Long = 1000L,
+        musicAction: String? = null,
+        category: String? = null
+    ) {
         val svc = Intent(this, MinaBridgeService::class.java).setAction(action).apply {
             if (move != null) putExtra("move", move)
             if (head != null) putExtra("head", head)
+            if (musicAction != null) putExtra("music_action", musicAction)
+            if (category != null) putExtra("category", category)
             putExtra("durationMs", durationMs)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -213,24 +222,36 @@ class MainActivity : Activity() {
         val rowQuick = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val btnOpenLily = Button(this).apply {
             text = "MỞ LILY VIP"
-            textSize = 10f
+            textSize = 9.5f
             typeface = Typeface.DEFAULT_BOLD
             isAllCaps = false
             setTextColor(Color.WHITE)
             background = roundedBg(Color.parseColor("#0D9488"), radiusDp = 6)
             setOnClickListener { openLilyApp() }
         }
-        rowQuick.addView(btnOpenLily, LinearLayout.LayoutParams(0, dp(32), 1.15f).apply { rightMargin = dp(4) })
+        rowQuick.addView(btnOpenLily, LinearLayout.LayoutParams(0, dp(30), 1.05f).apply { rightMargin = dp(4) })
 
-        val btnCopyTutorUrl = Button(this).apply {
-            text = "COPY URL GIA SƯ"
+        val btnPowerSave = Button(this).apply {
+            text = "Tiết kiệm pin"
             textSize = 9.5f
+            typeface = Typeface.DEFAULT_BOLD
             isAllCaps = false
             setTextColor(Color.WHITE)
-            background = roundedBg(Color.parseColor("#2563EB"), radiusDp = 6)
-            setOnClickListener { copyText("LilyTutorMCP", "http://127.0.0.1:${MinaLocalMcpServer.PORT}/tutor") }
+            background = roundedBg(Color.parseColor("#0284C7"), radiusDp = 6)
+            setOnClickListener { sendServiceAction(MinaBridgeService.ACTION_POWER_SAVE) }
         }
-        rowQuick.addView(btnCopyTutorUrl, LinearLayout.LayoutParams(0, dp(32), 1f))
+        rowQuick.addView(btnPowerSave, LinearLayout.LayoutParams(0, dp(30), 1f).apply { rightMargin = dp(4) })
+
+        val btnPowerOff = Button(this).apply {
+            text = "⏻ Tắt nguồn"
+            textSize = 9.5f
+            typeface = Typeface.DEFAULT_BOLD
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = roundedBg(Color.parseColor("#DC2626"), radiusDp = 6)
+            setOnClickListener { sendServiceAction(MinaBridgeService.ACTION_POWER_OFF) }
+        }
+        rowQuick.addView(btnPowerOff, LinearLayout.LayoutParams(0, dp(30), 1f))
 
         activeCard.addView(
             rowQuick,
@@ -244,6 +265,68 @@ class MainActivity : Activity() {
                 topMargin = dp(5)
             }
         )
+
+        // 2b. Kho Nhạc Nền (giữ nguyên khuôn mặt Lily, KHÔNG mở YouTube)
+        val tvMusicHeader = TextView(this).apply {
+            text = "Kho Nhạc Nền (phát thẳng loa, KHÔNG mở YouTube):"
+            textSize = 10.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#00F5A0"))
+        }
+        root.addView(
+            tvMusicHeader,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(7)
+                bottomMargin = dp(3)
+            }
+        )
+
+        fun musicBtn(label: String, bgHex: String, onClick: () -> Unit): Button {
+            return Button(this).apply {
+                text = label
+                textSize = 9f
+                isAllCaps = false
+                maxLines = 1
+                setPadding(dp(2), dp(2), dp(2), dp(2))
+                setTextColor(Color.WHITE)
+                background = roundedBg(Color.parseColor("#1E293B"), Color.parseColor(bgHex), strokeDp = 1, radiusDp = 6)
+                setOnClickListener { onClick() }
+            }
+        }
+
+        val musicRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val row1Cats = listOf("thieu_nhi", "bolero", "nhac_tre", "nhac_trinh")
+        for ((i, cid) in row1Cats.withIndex()) {
+            val cat = MinaMusicLibrary.categoryById(cid) ?: continue
+            musicRow1.addView(
+                musicBtn(cat.shortName, cat.colorHex) {
+                    sendServiceAction(MinaBridgeService.ACTION_MUSIC_CMD, musicAction = "play_cat", category = cat.id)
+                },
+                LinearLayout.LayoutParams(0, dp(28), 1f).apply { if (i < row1Cats.size - 1) rightMargin = dp(4) }
+            )
+        }
+        root.addView(
+            musicRow1,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(4)
+            }
+        )
+
+        val musicRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val row2Items = listOf(
+            Triple("Không lời", "#38BDF8") { sendServiceAction(MinaBridgeService.ACTION_MUSIC_CMD, musicAction = "play_cat", category = "khong_loi") },
+            Triple("Ru ngủ", "#6366F1") { sendServiceAction(MinaBridgeService.ACTION_MUSIC_CMD, musicAction = "play_cat", category = "ru_ngu") },
+            Triple("Cổ tích", "#A855F7") { sendServiceAction(MinaBridgeService.ACTION_MUSIC_CMD, musicAction = "play_cat", category = "co_tich") },
+            Triple("⏭ Tiếp", "#0EA5E9") { sendServiceAction(MinaBridgeService.ACTION_MUSIC_CMD, musicAction = "next") },
+            Triple("⏹ Tắt", "#EF4444") { sendServiceAction(MinaBridgeService.ACTION_MUSIC_CMD, musicAction = "stop") }
+        )
+        for ((i, itm) in row2Items.withIndex()) {
+            musicRow2.addView(
+                musicBtn(itm.first, itm.second, itm.third),
+                LinearLayout.LayoutParams(0, dp(28), 1f).apply { if (i < row2Items.size - 1) rightMargin = dp(3) }
+            )
+        }
+        root.addView(musicRow2)
 
         // 3. Lưới chọn nhanh 18 Gia sư & Chuyên gia (3 cột x 6 hàng)
         val tvTutorHeader = TextView(this).apply {
@@ -373,6 +456,31 @@ class MainActivity : Activity() {
         )
 
         // 5. Cài đặt gọn
+        val cbAutoLaunchLilyBoot = CheckBox(this).apply {
+            text = "Tự mở thẳng giao diện trò chuyện Lily khi bật nguồn máy"
+            textSize = 10f
+            setTextColor(Color.parseColor("#00F5A0"))
+            isChecked = prefs.getBoolean(MinaBridgeService.KEY_AUTO_LAUNCH_LILY_BOOT, true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean(MinaBridgeService.KEY_AUTO_LAUNCH_LILY_BOOT, checked).apply()
+            }
+        }
+        root.addView(cbAutoLaunchLilyBoot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(6)
+        })
+
+        val cbFloatingPill = CheckBox(this).apply {
+            text = "Hiện nút nổi % Pin, Tắt nguồn & Kho Nhạc trên màn hình Lily"
+            textSize = 10f
+            setTextColor(Color.parseColor("#E2E8F0"))
+            isChecked = prefs.getBoolean(MinaBridgeService.KEY_SHOW_FLOATING_PILL, true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean(MinaBridgeService.KEY_SHOW_FLOATING_PILL, checked).apply()
+                sendServiceAction(MinaBridgeService.ACTION_UPDATE_FLOATING_PILL)
+            }
+        }
+        root.addView(cbFloatingPill)
+
         val cbAutoOpenLily = CheckBox(this).apply {
             text = "Tự mở Lily VIP sau khi chọn Gia sư"
             textSize = 10f
@@ -382,9 +490,7 @@ class MainActivity : Activity() {
                 prefs.edit().putBoolean(MinaBridgeService.KEY_AUTO_OPEN_LILY_ON_TUTOR, checked).apply()
             }
         }
-        root.addView(cbAutoOpenLily, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(6)
-        })
+        root.addView(cbAutoOpenLily)
 
         val cbLockLandscape = CheckBox(this).apply {
             text = "Khóa cố định màn hình ngang 308×240"
@@ -446,10 +552,11 @@ class MainActivity : Activity() {
 
         // 6. Chân trang địa chỉ MCP gắn vào Lily
         val tvMcpInfo = TextView(this).apply {
-            text = "Link MCP (Truy vấn) trong Lily:\n" +
+            text = "Link MCP (Truy vấn) gắn vào Lily v1.2.0:\n" +
                 "• 18 Gia sư: http://127.0.0.1:${MinaLocalMcpServer.PORT}/tutor\n" +
-                "• Robot ROSA: http://127.0.0.1:${MinaLocalMcpServer.PORT}/robot\n" +
-                "• JSON-RPC: http://127.0.0.1:${MinaLocalMcpServer.PORT}/mcp"
+                "• Kho Nhạc Nền: http://127.0.0.1:${MinaLocalMcpServer.PORT}/music\n" +
+                "• Nguồn & Pin: http://127.0.0.1:${MinaLocalMcpServer.PORT}/power\n" +
+                "• Robot ROSA: http://127.0.0.1:${MinaLocalMcpServer.PORT}/robot"
             textSize = 9f
             setTextColor(Color.parseColor("#94A3B8"))
             setPadding(dp(2), dp(6), dp(2), dp(4))
