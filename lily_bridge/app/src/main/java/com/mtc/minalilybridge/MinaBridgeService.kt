@@ -56,7 +56,7 @@ class MinaBridgeService : Service() {
         private const val TAG = "MinaBridgeSvc"
         private const val NOTIF_CHANNEL_ID = "mina_lily_bridge_channel"
         private const val NOTIF_ID = 1808
-        private const val CURRENT_KW_SCHEMA_VERSION = 4
+        private const val CURRENT_KW_SCHEMA_VERSION = 5
 
         const val PREFS_NAME = "mina_lily_bridge_prefs"
         const val KEY_ENABLED = "listening_enabled"
@@ -71,6 +71,7 @@ class MinaBridgeService : Service() {
         const val KEY_SW_GAIN_X10 = "sw_gain_x10"
         const val KEY_KW_SCHEMA_VER = "kw_schema_ver"
         const val KEY_KWS_MIGRATED_V11 = "kws_default_off_v11"
+        const val KEY_KWS_MIGRATED_V122 = "kws_hi_lily_on_v122"
         const val KEY_AUTO_OPEN_LILY_ON_TUTOR = "auto_open_lily_on_tutor"
         const val KEY_AUTO_LAUNCH_LILY_BOOT = "auto_launch_lily_boot"
         const val KEY_SHOW_FLOATING_PILL = "show_floating_power_pill"
@@ -100,77 +101,96 @@ class MinaBridgeService : Service() {
         const val STATE_YIELDED = "YIELDED"
         const val STATE_ERROR = "ERROR"
 
-        // Bộ từ khóa mở rộng v3: Gọi Lily VIP + Khẩu lệnh chuyển động Offline (Tiến, Lùi, Quay trái/phải, Gật đầu, Nhảy, Dừng)
+        // Bộ từ khóa v5: Đánh thức rảnh tay "Hi Lily / Hey Lily / Hello Lily / Lily ơi / Chào Lily" (+ Mina)
+        // + Khẩu lệnh chuyển động Offline tức thì (< 100ms): "Lily tiến lên / lùi lại / quay trái / quay phải / gật đầu / nhảy múa / dừng lại"
         val DEFAULT_KEYWORDS_V2 = """
+HH AY1 L IH1 L IY0 @Hi_Lily
+HH AY1 L IY1 L IY0 @Hi_Lily
+HH AY1 L IY1 L IY1 @Hi_Lily
+HH AY1 L IH1 L IY1 @Hi_Lily
+HH AY0 L IH1 L IY0 @Hi_Lily
+HH AY0 L IY1 L IY0 @Hi_Lily
+h āi l ī l ī @Hi_Lily
+h āi l í l í @Hi_Lily
+h āi l ì l ì @Hi_Lily
+h āi l ī l i @Hi_Lily
+h āi l í l i @Hi_Lily
+h ái l ī l ī @Hi_Lily
+HH EY1 L IH1 L IY0 @Hey_Lily
+HH EY1 L IY1 L IY0 @Hey_Lily
+HH EY1 L IY1 L IY1 @Hey_Lily
+h ēi l ī l ī @Hey_Lily
+h ēi l í l í @Hey_Lily
+h ēi l ī l i @Hey_Lily
+HH AH0 L OW1 L IH1 L IY0 @Hello_Lily
+HH EH0 L OW1 L IH1 L IY0 @Hello_Lily
+HH AH0 L OW1 L IY1 L IY0 @Hello_Lily
+HH EH0 L OW1 L IY1 L IY0 @Hello_Lily
+h ā l ōu l ī l ī @Hello_Lily
+h ēi l ōu l ī l ī @Hello_Lily
+l ī l ī ēi @Lily_ơi
+l í l i āi @Lily_ơi
+l ī l i ēi @Lily_ơi
+l í l í ēi @Lily_ơi
+L IH1 L IY0 ER1 @Lily_ơi
+L IY1 L IY0 ER1 @Lily_ơi
+L IH1 L IY0 OY1 @Lily_ơi
+L IY1 L IY0 OY1 @Lily_ơi
+ch áo l ī l ī @Chào_Lily
+ch ào l ī l ī @Chào_Lily
+ch áo l í l i @Chào_Lily
+CH AW1 L IH1 L IY0 @Chào_Lily
+CH AW1 L IY1 L IY0 @Chào_Lily
+x īn ch áo l ī l ī @Xin_chào_Lily
+x īn ch ào l ī l ī @Xin_chào_Lily
+S IH1 N CH AW1 L IH1 L IY0 @Xin_chào_Lily
+S IH1 N CH AW1 L IY1 L IY0 @Xin_chào_Lily
+l ī l ī t iàn l ēn @Motor_Forward
+l ī l ī d iàn l ēn @Motor_Forward
+L IH1 L IY0 T IY1 N L EH1 N @Motor_Forward
+L IY1 L IY0 T IY1 N L EH1 N @Motor_Forward
+l ī l ī l uì l ài @Motor_Backward
+L IH1 L IY0 L UW1 Y L AY1 @Motor_Backward
+L IY1 L IY0 L UW1 Y L AY1 @Motor_Backward
+l ī l ī g uāi zh ái @Motor_Left
+l ī l ī k uāi ch ái @Motor_Left
+L IH1 L IY0 K W AY1 CH AY1 @Motor_Left
+l ī l ī g uāi f ǎi @Motor_Right
+l ī l ī k uāi f ái @Motor_Right
+L IH1 L IY0 K W AY1 F AY1 @Motor_Right
+l ī l ī g è d òu @Motor_Nod
+L IH1 L IY0 G AH1 T D AW1 @Motor_Nod
+L IY1 L IY0 G AH1 T D AW1 @Motor_Nod
+l ī l ī n iǎ d ī @Motor_Dance
+l ī l ī n iá m uá @Motor_Dance
+L IH1 L IY0 N AY1 D IY1 @Motor_Dance
+L IH1 L IY0 D AE1 N S @Motor_Dance
+l ī l ī y íng l ài @Lily_dừng_lại
+l ī l ī r éng l ài @Lily_dừng_lại
+L IH1 L IY0 Z IH1 NG L AY1 @Lily_dừng_lại
+L IH1 L IY0 Y IH1 NG L AY1 @Lily_dừng_lại
 HH AH0 L OW1 M IY1 N AA0 @Hello_Mina
 HH EH0 L OW1 M IY1 N AA0 @Hello_Mina
 HH AH0 L OW1 M IY1 N AH0 @Hello_Mina
 HH EH0 L OW1 M IY1 N AH0 @Hello_Mina
-HH EY1 L OW1 M IY1 N AA0 @Hello_Mina
-HH EY1 L OW1 M IY1 N AH0 @Hello_Mina
-HH EH1 L OW0 M IY1 N AA0 @Hello_Mina
-HH EH1 L OW0 M IY1 N AH0 @Hello_Mina
 h ā l ōu m ī n ā @Hello_Mina
 h ēi l ōu m ī n ā @Hello_Mina
-h é l ōu m ī n ā @Hello_Mina
-h è l ōu m ī n ā @Hello_Mina
 HH AY1 M IY1 N AA0 @Hi_Mina
 HH AY1 M IY1 N AH0 @Hi_Mina
 h āi m ī n ā @Hi_Mina
-x īn ch áo m ī n ā @Xin_chào_Mina
-x īn ch ào m ī n ā @Xin_chào_Mina
-S IH1 N CH AW1 M IY1 N AA0 @Xin_chào_Mina
 ch áo m ī n ā @Chào_Mina
-ch áo m í n a @Chào_Mina
-ch ào m ī n ā @Chào_Mina
-q iáo m ī n ā @Chào_Mina
-x iǎo m ī n ā @Chào_Mina
 CH AW1 M IY1 N AA0 @Chào_Mina
-CH AW1 M IY1 N AH0 @Chào_Mina
 HH EY1 M IY1 N AA0 @Hey_Mina
-HH EY1 M IY1 N AH0 @Hey_Mina
 h ēi m ī n ā @Hey_Mina
 m ī n ā ēi @Mina_ơi
-m í n a āi @Mina_ơi
 M IY1 N AA0 ER1 @Mina_ơi
-M IY1 N AH0 OY1 @Mina_ơi
-m ī n ā @Mina
-m í n á @Mina
-m ì n à @Mina
-m ī n a @Mina
-m í n a @Mina
-m i n a @Mina
-m ǐ n ǎ @Mina
-M IY1 N AA0 @Mina
-M IY1 N AH0 @Mina
-M IY0 N AA0 @Mina
-M IH1 N AH0 @Mina
-M IH0 N AH0 @Mina
 m ī n ā t iàn l ēn @Motor_Forward
-m ī n ā d iàn l ēn @Motor_Forward
-m ī n ā ch ài d èi @Motor_Forward
-M IY1 N AA0 T IY1 N L EH1 N @Motor_Forward
-M IY1 N AA0 CH AY1 T ER1 Y @Motor_Forward
 m ī n ā l uì l ài @Motor_Backward
-m ī n ā ch ài l uí @Motor_Backward
-M IY1 N AA0 L UW1 Y L AY1 @Motor_Backward
-M IY1 N AA0 CH AY1 L UW1 Y @Motor_Backward
 m ī n ā g uāi zh ái @Motor_Left
-m ī n ā k uāi ch ái @Motor_Left
-M IY1 N AA0 K W AY1 CH AY1 @Motor_Left
 m ī n ā g uāi f ǎi @Motor_Right
-m ī n ā k uāi f ái @Motor_Right
-M IY1 N AA0 K W AY1 F AY1 @Motor_Right
 m ī n ā g è d òu @Motor_Nod
-M IY1 N AA0 G AH1 T D AW1 @Motor_Nod
-m ī n ā n iǎ d ī @Motor_Dance
 m ī n ā n iá m uá @Motor_Dance
-M IY1 N AA0 N AY1 D IY1 @Motor_Dance
-M IY1 N AA0 D AE1 N S @Motor_Dance
 m ī n ā y íng l ài @Mina_dừng_lại
-m ī n ā r éng l ài @Mina_dừng_lại
-M IY1 N AA0 Z IH1 NG L AY1 @Mina_dừng_lại
-M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
 """.trimIndent() + "\n"
 
         @Volatile
@@ -294,21 +314,23 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
         ).also { it.start() }
 
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (!prefs.getBoolean(KEY_KWS_MIGRATED_V11, false)) {
-            // Nhường hoàn toàn Mic cho từ khóa đánh thức mặc định của Lily VIP
+        if (!prefs.getBoolean(KEY_KWS_MIGRATED_V122, false)) {
+            // Lily v3.1.2 đóng hẳn AudioRecord khi về trạng thái Zzz -> bật KWS "Hi Lily / Lily ơi" mặc định
+            // và tự nhường Mic tức thì (< 5ms) mỗi khi Lily đàm thoại!
             prefs.edit()
-                .putBoolean(KEY_ENABLED, false)
+                .putBoolean(KEY_ENABLED, true)
                 .putBoolean(KEY_KWS_MIGRATED_V11, true)
+                .putBoolean(KEY_KWS_MIGRATED_V122, true)
                 .apply()
-            Log.i(TAG, "Migrated to Lily-default mode: offline Mina KWS disabled, Mic 100% yielded to Lily")
+            Log.i(TAG, "Migrated to v1.2.2: enabled offline 'Hi Lily / Lily ơi' KWS with auto Mic-yield")
         }
-        if (prefs.getBoolean(KEY_ENABLED, false)) {
+        if (prefs.getBoolean(KEY_ENABLED, true)) {
             startWorkerIfNeeded()
         } else {
-            // Không giữ CPU WakeLock khi ở chế độ chờ Lily mặc định -> tiết kiệm pin vượt trội
+            // Không giữ CPU WakeLock khi tắt KWS -> tiết kiệm pin
             releaseCpuWakeLock()
             val active = MinaTutorCatalog.getActive(applicationContext)
-            updateState(STATE_PAUSED, "Lily mặc định • 18 Gia sư, Kho Nhạc & Nguồn • ${active.shortName}")
+            updateState(STATE_PAUSED, "Lily thủ công • 18 Gia sư, Kho Nhạc & Nguồn • ${active.shortName}")
         }
 
         applyFloatingPillPolicy()
@@ -325,7 +347,7 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
                     Log.i(TAG, "Boot completed -> scheduling auto-launch of Lily chat UI")
                     mainHandler.postDelayed({ launchLilyChatScreen() }, 4500L)
                 }
-                if (prefs.getBoolean(KEY_ENABLED, false)) {
+                if (prefs.getBoolean(KEY_ENABLED, true)) {
                     startWorkerIfNeeded()
                 }
             }
@@ -384,7 +406,7 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
             }
             ACTION_RELOAD_CONFIG -> {
                 reloadRequested.set(true)
-                if (prefs.getBoolean(KEY_ENABLED, false)) {
+                if (prefs.getBoolean(KEY_ENABLED, true)) {
                     startWorkerIfNeeded()
                 }
             }
@@ -416,11 +438,11 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
                 }
             }
             else -> {
-                if (prefs.getBoolean(KEY_ENABLED, false)) {
+                if (prefs.getBoolean(KEY_ENABLED, true)) {
                     startWorkerIfNeeded()
                 } else {
                     val active = MinaTutorCatalog.getActive(applicationContext)
-                    updateState(STATE_PAUSED, "Lily mặc định • 18 Gia sư, Kho Nhạc & Nguồn • ${active.shortName}")
+                    updateState(STATE_PAUSED, "Lily thủ công • 18 Gia sư, Kho Nhạc & Nguồn • ${active.shortName}")
                 }
             }
         }
@@ -1493,7 +1515,8 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
                 // 4. Trạng thái ĐANG NHƯỜNG MIC CHO LILY VIP (Hỗ trợ bán song công: chờ cả lúc Lily đang phát giọng nói TTS!)
                 if (yielded) {
                     val lilyRecording = hasExternalRecorder(-1)
-                    val lilySpeakingTts = audioManager.isMusicActive ||
+                    val ownMusicPlaying = musicLibrary?.isPlaying == true
+                    val lilySpeakingTts = (!ownMusicPlaying && audioManager.isMusicActive) ||
                         audioManager.mode == AudioManager.MODE_IN_COMMUNICATION
                     if (lilyRecording) {
                         seenExternalRecorderDuringYield = true
@@ -1514,7 +1537,7 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
                             seenExternalRecorderDuringYield = false
                             externalSilentSinceMs = 0L
                             MinaKwsNative.nativeReset(kwsHandle)
-                            Log.i(TAG, "Lily finished session -> Re-acquiring mic for Mina KWS")
+                            Log.i(TAG, "Lily finished session -> Re-acquiring mic for Hi Lily KWS")
                             continue
                         }
                     }
@@ -1538,7 +1561,7 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
                         continue
                     }
                     MinaKwsNative.nativeReset(kwsHandle)
-                    updateState(STATE_LISTENING, "Đang nghe: \"Hello Mina\", \"Chào Mina\", \"Mina ơi\"")
+                    updateState(STATE_LISTENING, "Đang nghe: \"Hi Lily\", \"Hey Lily\", \"Lily ơi\"")
                 }
 
                 if (micSilencedBySystem.getAndSet(false)) {
@@ -1678,6 +1701,9 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
         }
 
         mainHandler.post {
+            if (blackoutOverlayView != null) {
+                exitBlackoutOverlay()
+            }
             try {
                 val wakeIntent = Intent(LILY_WAKE_ACTION).apply {
                     setPackage(LILY_PKG)
@@ -1689,12 +1715,14 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
                 }
                 if (wakeIntent.resolveActivity(packageManager) != null) {
                     startActivity(wakeIntent)
+                    MinaPowerAccessibilityService.markForeground(LILY_PKG)
                     Log.i(TAG, "Triggered Lily via $LILY_WAKE_ACTION ($reason)")
                 } else {
                     val fallback = packageManager.getLaunchIntentForPackage(LILY_PKG)
                     if (fallback != null) {
                         fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         startActivity(fallback)
+                        MinaPowerAccessibilityService.markForeground(LILY_PKG)
                         Log.i(TAG, "Triggered Lily via launcher fallback ($reason)")
                     } else {
                         updateState(STATE_ERROR, "Không tìm thấy ứng dụng Lily ($LILY_PKG)")

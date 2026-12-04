@@ -90,7 +90,7 @@ class MainActivity : Activity() {
 
     private fun ensureBridgeRunning() {
         val prefs = getSharedPreferences(MinaBridgeService.PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(MinaBridgeService.KEY_ENABLED, false)) {
+        if (prefs.getBoolean(MinaBridgeService.KEY_ENABLED, true)) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
                 checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
             ) {
@@ -529,10 +529,10 @@ class MainActivity : Activity() {
         root.addView(cbAutoBoot)
 
         cbEnableKws = CheckBox(this).apply {
-            text = "Bật thêm từ khóa phụ \"Mina ơi\" (Tắt = dùng mặc định Lily)"
+            text = "Bật gọi rảnh tay \"Hi Lily / Lily ơi\" & khẩu lệnh chuyển động"
             textSize = 10f
-            setTextColor(Color.parseColor("#94A3B8"))
-            isChecked = prefs.getBoolean(MinaBridgeService.KEY_ENABLED, false)
+            setTextColor(Color.parseColor("#00F5A0"))
+            isChecked = prefs.getBoolean(MinaBridgeService.KEY_ENABLED, true)
             setOnCheckedChangeListener { _, checked ->
                 if (checked) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
@@ -552,7 +552,7 @@ class MainActivity : Activity() {
 
         // 6. Chân trang địa chỉ MCP gắn vào Lily
         val tvMcpInfo = TextView(this).apply {
-            text = "Link MCP (Truy vấn) gắn vào Lily v1.2.0:\n" +
+            text = "Link MCP (Truy vấn) gắn vào Lily v1.2.2:\n" +
                 "• 18 Gia sư: http://127.0.0.1:${MinaLocalMcpServer.PORT}/tutor\n" +
                 "• Kho Nhạc Nền: http://127.0.0.1:${MinaLocalMcpServer.PORT}/music\n" +
                 "• Nguồn & Pin: http://127.0.0.1:${MinaLocalMcpServer.PORT}/power\n" +
@@ -570,19 +570,19 @@ class MainActivity : Activity() {
     private fun refreshStatusViews() {
         val active = MinaTutorCatalog.getActive(this)
         val prefs = getSharedPreferences(MinaBridgeService.PREFS_NAME, Context.MODE_PRIVATE)
-        val kwsOn = prefs.getBoolean(MinaBridgeService.KEY_ENABLED, false)
+        val kwsOn = prefs.getBoolean(MinaBridgeService.KEY_ENABLED, true)
 
         tvActiveTutor.text = "Đang chọn: ${active.name}"
-        tvActiveSubtitle.text = "${active.subtitle} • ${if (kwsOn) "Đang nghe từ khóa phụ" else "Mic nhường 100% cho Lily"}"
+        tvActiveSubtitle.text = "${active.subtitle} • ${if (kwsOn) "Đang bật gọi \"Hi Lily / Lily ơi\"" else "Đang tắt gọi rảnh tay"}"
 
         if (!kwsOn) {
-            tvStateBadge.text = "● CHẾ ĐỘ LILY MẶC ĐỊNH • MCP 18 GIA SƯ ONLINE"
+            tvStateBadge.text = "● CHẾ ĐỘ THỦ CÔNG • MCP 18 GIA SƯ & ROBOT ONLINE"
             tvStateBadge.background = roundedBg(Color.parseColor("#15803D"), radiusDp = 6)
         } else if (MinaBridgeService.currentState == MinaBridgeService.STATE_LISTENING) {
-            tvStateBadge.text = "● ĐANG NGHE TỪ KHÓA PHỤ \"MINA ƠI\""
-            tvStateBadge.background = roundedBg(Color.parseColor("#2563EB"), radiusDp = 6)
+            tvStateBadge.text = "● ĐANG NGHE \"HI LILY\" / \"LILY ƠI\" • SẴN SÀNG"
+            tvStateBadge.background = roundedBg(Color.parseColor("#15803D"), radiusDp = 6)
         } else {
-            tvStateBadge.text = "⇄ ĐANG NHƯỜNG MIC CHO LILY VIP"
+            tvStateBadge.text = "⇄ ĐANG NHƯỜNG MIC CHO LILY VIP ĐÀM THOẠI"
             tvStateBadge.background = roundedBg(Color.parseColor("#0284C7"), radiusDp = 6)
         }
 

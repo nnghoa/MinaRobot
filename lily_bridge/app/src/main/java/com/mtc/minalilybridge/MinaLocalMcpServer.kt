@@ -149,7 +149,7 @@ class MinaLocalMcpServer(
                 ""
             }
 
-            if (route != "/" && route != "/audio_diag") {
+            if (route != "/" && route != "/audio_diag" && route != "/play_local" && route != "/audio_param") {
                 lastHttpRequest = "$method $path" + if (bodyStr.isNotEmpty()) " | body=${bodyStr.take(120)}" else ""
                 Log.i(TAG, "HTTP $lastHttpRequest")
             }
@@ -219,12 +219,18 @@ class MinaLocalMcpServer(
                         writeHttpResponse(out, 200, "application/json; charset=utf-8", res.toString(2))
                         return
                     }
+                    "/play_local" -> {
+                        val res = handlePlayLocal(q)
+                        writeHttpResponse(out, 200, "application/json; charset=utf-8", res.toString(2))
+                        return
+                    }
                     else -> {
                         val activeTutor = MinaTutorCatalog.getActive(appContext)
+                        val prefs = appContext.getSharedPreferences(MinaBridgeService.PREFS_NAME, Context.MODE_PRIVATE)
                         val info = JSONObject()
                             .put("status", "ok")
                             .put("service", "MinaLilyBridge")
-                            .put("version", "1.2.1")
+                            .put("version", "1.2.2")
                             .put("mcpEndpoint", "http://127.0.0.1:$PORT/mcp")
                             .put("tutorEndpoint", "http://127.0.0.1:$PORT/tutor")
                             .put("musicEndpoint", "http://127.0.0.1:$PORT/music")
@@ -234,6 +240,11 @@ class MinaLocalMcpServer(
                             .put("activeTutorName", activeTutor.name)
                             .put("state", MinaBridgeService.currentState)
                             .put("detail", MinaBridgeService.statusDetail)
+                            .put("kwsEnabled", prefs.getBoolean(MinaBridgeService.KEY_ENABLED, true))
+                            .put("micRoute", prefs.getInt(MinaBridgeService.KEY_MIC_ROUTE, 6))
+                            .put("swGainX10", prefs.getInt(MinaBridgeService.KEY_SW_GAIN_X10, 55))
+                            .put("kwsScore", prefs.getFloat(MinaBridgeService.KEY_SCORE, 2.0f).toDouble())
+                            .put("kwsThreshold", prefs.getFloat(MinaBridgeService.KEY_THRESHOLD, 0.13f).toDouble())
                             .put("lastPeak", MinaBridgeService.lastPeakLevel)
                             .put("lastTrigger", MinaBridgeService.lastTriggerInfo)
                             .put("lastHttpRequest", lastHttpRequest)
@@ -1041,6 +1052,27 @@ class MinaLocalMcpServer(
             prefs.edit().putInt(MinaBridgeService.KEY_SW_GAIN_X10, clamped).apply()
             res.put("savedSwGainX10", clamped)
         }
+        q["threshold"]?.toFloatOrNull()?.let { th ->
+            val clamped = th.coerceIn(0.05f, 0.90f)
+            prefs.edit().putFloat(MinaBridgeService.KEY_THRESHOLD, clamped).apply()
+            res.put("savedThreshold", clamped.toDouble())
+        }
+        q["score"]?.toFloatOrNull()?.let { sc ->
+            val clamped = sc.coerceIn(0.5f, 5.0f)
+            prefs.edit().putFloat(MinaBridgeService.KEY_SCORE, clamped).apply()
+            res.put("savedScore", clamped.toDouble())
+        }
+        q["kws"]?.let { kwsStr ->
+            val enable = (kwsStr == "1" || kwsStr.equals("true", ignoreCase = true))
+            val act = if (enable) MinaBridgeService.ACTION_START_LISTENING else MinaBridgeService.ACTION_PAUSE_LISTENING
+            val svc = Intent(appContext, MinaBridgeService::class.java).setAction(act)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                appContext.startForegroundService(svc)
+            } else {
+                appContext.startService(svc)
+            }
+            res.put("kwsAction", act)
+        }
         q["get"]?.takeIf { it.isNotBlank() }?.let { gk ->
             res.put("getResult", am.getParameters(gk))
         }
@@ -1054,9 +1086,51 @@ class MinaLocalMcpServer(
             res.put("reloaded", true)
         }
         res.put("activeHalParam", prefs.getString(MinaBridgeService.KEY_HAL_AUDIO_PARAM, "") ?: "")
-        res.put("activeMicRoute", prefs.getInt(MinaBridgeService.KEY_MIC_ROUTE, 0))
-        res.put("activeSwGainX10", prefs.getInt(MinaBridgeService.KEY_SW_GAIN_X10, 22))
+        res.put("activeMicRoute", prefs.getInt(MinaBridgeService.KEY_MIC_ROUTE, 6))
+        res.put("activeSwGainX10", prefs.getInt(MinaBridgeService.KEY_SW_GAIN_X10, 55))
+        res.put("activeThreshold", prefs.getFloat(MinaBridgeService.KEY_THRESHOLD, 0.13f).toDouble())
+        res.put("activeScore", prefs.getFloat(MinaBridgeService.KEY_SCORE, 2.0f).toDouble())
         return res
+    }
+
+    private fun handlePlayLocal(q: Map<String, String>): JSONObject {
+        val path = q["path"]?.trim() ?: ""
+        val stream = q["stream"]?.trim()?.lowercase() ?: "alarm"
+        val vol = (q["vol"]?.toFloatOrNull() ?: 1.0f).coerceIn(0.05f, 1.0f)
+        val res = JSONObject().put("path", path).put("stream", stream)
+        if (path.isBlank() || !java.io.File(path).exists()) {
+            return res.put("ok", false).put("error", "File not found: $path")
+        }
+        return try {
+            val mp = MediaPlayer()
+            val usage = when (stream) {
+                "media", "music" -> AudioAttributes.USAGE_MEDIA
+                "notif", "notification" -> AudioAttributes.USAGE_NOTIFICATION
+                "voice" -> AudioAttributes.USAGE_VOICE_COMMUNICATION
+                else -> AudioAttributes.USAGE_ALARM
+            }
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(usage)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            mp.setDataSource(path)
+            mp.prepare()
+            val durMs = mp.duration
+            mp.setVolume(vol, vol)
+            mp.setOnCompletionListener { p ->
+                try { p.release() } catch (_: Throwable) {}
+            }
+            mp.setOnErrorListener { p, _, _ ->
+                try { p.release() } catch (_: Throwable) {}
+                true
+            }
+            mp.start()
+            res.put("ok", true).put("durationMs", durMs)
+        } catch (t: Throwable) {
+            res.put("ok", false).put("error", t.message ?: t.toString())
+        }
     }
 
     private fun writeBinaryResponse(out: OutputStream, code: Int, contentType: String, bytes: ByteArray) {
