@@ -173,3 +173,95 @@ Java_com_mtc_minalilybridge_MinaKwsNative_nativeDestroy(
     free(h);
     LOGI("MinaKwsHandle destroyed");
 }
+
+JNIEXPORT jstring JNICALL
+Java_com_mtc_minalilybridge_MinaKwsNative_nativeDecodePhonemes(
+    JNIEnv *env,
+    jobject thiz,
+    jstring jEncoder,
+    jstring jDecoder,
+    jstring jJoiner,
+    jstring jTokens,
+    jshortArray jPcm,
+    jint sampleCount
+) {
+    if (!jPcm || sampleCount <= 0) {
+        return (*env)->NewStringUTF(env, "");
+    }
+    const char *encoder = (*env)->GetStringUTFChars(env, jEncoder, NULL);
+    const char *decoder = (*env)->GetStringUTFChars(env, jDecoder, NULL);
+    const char *joiner = (*env)->GetStringUTFChars(env, jJoiner, NULL);
+    const char *tokens = (*env)->GetStringUTFChars(env, jTokens, NULL);
+
+    SherpaOnnxOnlineRecognizerConfig cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.feat_config.sample_rate = 16000;
+    cfg.feat_config.feature_dim = 80;
+    cfg.model_config.transducer.encoder = encoder;
+    cfg.model_config.transducer.decoder = decoder;
+    cfg.model_config.transducer.joiner = joiner;
+    cfg.model_config.tokens = tokens;
+    cfg.model_config.num_threads = 1;
+    cfg.model_config.provider = "cpu";
+    cfg.model_config.debug = 0;
+    cfg.decoding_method = "greedy_search";
+    cfg.max_active_paths = 4;
+
+    const SherpaOnnxOnlineRecognizer *rec = SherpaOnnxCreateOnlineRecognizer(&cfg);
+
+    (*env)->ReleaseStringUTFChars(env, jEncoder, encoder);
+    (*env)->ReleaseStringUTFChars(env, jDecoder, decoder);
+    (*env)->ReleaseStringUTFChars(env, jJoiner, joiner);
+    (*env)->ReleaseStringUTFChars(env, jTokens, tokens);
+
+    if (!rec) {
+        LOGE("SherpaOnnxCreateOnlineRecognizer returned NULL");
+        return (*env)->NewStringUTF(env, "ERR:create_rec");
+    }
+
+    const SherpaOnnxOnlineStream *stream = SherpaOnnxCreateOnlineStream(rec);
+    if (!stream) {
+        SherpaOnnxDestroyOnlineRecognizer(rec);
+        return (*env)->NewStringUTF(env, "ERR:create_stream");
+    }
+
+    jshort *pcm = (*env)->GetShortArrayElements(env, jPcm, NULL);
+    int totalSamples = sampleCount + 8000; // +0.5s trailing silence
+    float *samples = (float *)calloc((size_t)totalSamples, sizeof(float));
+    if (pcm && samples) {
+        for (int i = 0; i < sampleCount; ++i) {
+            samples[i] = ((float)pcm[i]) / 32768.0f;
+        }
+        (*env)->ReleaseShortArrayElements(env, jPcm, pcm, JNI_ABORT);
+
+        SherpaOnnxOnlineStreamAcceptWaveform(stream, 16000, samples, totalSamples);
+        while (SherpaOnnxIsOnlineStreamReady(rec, stream)) {
+            SherpaOnnxDecodeOnlineStream(rec, stream);
+        }
+    } else if (pcm) {
+        (*env)->ReleaseShortArrayElements(env, jPcm, pcm, JNI_ABORT);
+    }
+    if (samples) free(samples);
+
+    const SherpaOnnxOnlineRecognizerResult *res = SherpaOnnxGetOnlineStreamResult(rec, stream);
+    char outBuf[2048];
+    outBuf[0] = '\0';
+    if (res && res->tokens_arr && res->count > 0) {
+        size_t pos = 0;
+        for (int32_t i = 0; i < res->count; ++i) {
+            const char *tok = res->tokens_arr[i];
+            if (!tok || tok[0] == '\0') continue;
+            size_t tlen = strlen(tok);
+            if (pos + tlen + 2 >= sizeof(outBuf)) break;
+            if (pos > 0) outBuf[pos++] = ' ';
+            memcpy(outBuf + pos, tok, tlen);
+            pos += tlen;
+            outBuf[pos] = '\0';
+        }
+        LOGI("Decoded phonemes (%d): [%s]", res->count, outBuf);
+    }
+    if (res) SherpaOnnxDestroyOnlineRecognizerResult(res);
+    SherpaOnnxDestroyOnlineStream(stream);
+    SherpaOnnxDestroyOnlineRecognizer(rec);
+    return (*env)->NewStringUTF(env, outBuf);
+}

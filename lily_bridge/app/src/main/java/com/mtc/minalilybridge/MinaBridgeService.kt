@@ -1435,6 +1435,7 @@ T AO1 HH ER1 Y IH1 NG L AY1 @Thỏ_Khờ_dừng_lại
                 // Cổng ngủ thích ứng theo nền ồn phòng (Adaptive Noise-Floor Gate) + Bộ đệm 300ms pre-roll
                 // Giúp phòng yên tĩnh hạ CPU giải mã ONNX xuống ~1-2% mà vẫn giữ trọn âm tiết đầu ("Hi" / "Thỏ").
                 var noiseFloor = 0f
+                var framesSeen = 0
                 var gateOpen = true
                 isAudioGateOpen = true
                 val preRollSlots = 5 // 5 * 60ms = 300ms
@@ -1524,21 +1525,28 @@ T AO1 HH ER1 Y IH1 NG L AY1 @Thỏ_Khờ_dừng_lại
                     lastPeakLevel = boostedMax
 
                     val meanAbs = sumAbs.toFloat() / monoCount.coerceAtLeast(1)
+                    framesSeen++
                     if (noiseFloor <= 0f) {
                         noiseFloor = meanAbs.coerceIn(20f, 1500f)
-                    } else if (meanAbs <= noiseFloor * 1.45f + 25f) {
+                    } else if (!gateOpen || framesSeen <= 20) {
+                        // Chỉ học nền ồn khi cổng đang ngủ (hoặc 1.2s khởi động đầu), tránh giọng nói kéo nền ồn tăng theo
+                        if (meanAbs <= noiseFloor * 1.45f + 25f) {
+                            noiseFloor = (noiseFloor * 0.90f + meanAbs * 0.10f).coerceIn(20f, 1800f)
+                        } else {
+                            noiseFloor = (noiseFloor * 0.996f + meanAbs * 0.004f).coerceIn(20f, 1800f)
+                        }
+                    } else if (meanAbs < noiseFloor) {
+                        // Nếu phòng im hẳn đi lúc cổng đang mở -> hạ nhanh về nền thật
                         noiseFloor = (noiseFloor * 0.92f + meanAbs * 0.08f).coerceIn(20f, 1800f)
-                    } else if (!gateOpen) {
-                        noiseFloor = (noiseFloor * 0.996f + meanAbs * 0.004f).coerceIn(20f, 1800f)
                     }
                     lastNoiseFloor = noiseFloor.toInt()
 
-                    val openThresh = (noiseFloor * 1.55f + 45f).coerceAtLeast(90f)
-                    val keepThresh = (noiseFloor * 1.30f + 30f).coerceAtLeast(70f)
+                    val openThresh = (noiseFloor * 1.75f + 55f).coerceAtLeast(100f)
+                    val keepThresh = (noiseFloor * 1.35f + 35f).coerceAtLeast(75f)
                     val speechNow = if (gateOpen) {
-                        (meanAbs > keepThresh) || (boostedMax > noiseFloor * 4.5f + 350f)
+                        (meanAbs > keepThresh) || (boostedMax > noiseFloor * 8.5f + 1500f)
                     } else {
-                        (meanAbs > openThresh) || (boostedMax > noiseFloor * 5.2f + 450f)
+                        (meanAbs > openThresh) || (boostedMax > noiseFloor * 9.5f + 1800f)
                     }
 
                     if (!gateOpen) {

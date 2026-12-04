@@ -37,4 +37,13 @@ object MinaKwsNative {
     external fun nativeReset(handle: Long)
 
     external fun nativeDestroy(handle: Long)
+
+    external fun nativeDecodePhonemes(
+        encoderPath: String,
+        decoderPath: String,
+        joinerPath: String,
+        tokensPath: String,
+        pcm16: ShortArray,
+        sampleCount: Int
+    ): String
 }
