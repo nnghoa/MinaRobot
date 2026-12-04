@@ -899,28 +899,33 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
 
         // Hàng 2: Kho Nhạc nền nhanh (giữ nguyên khuôn mặt Lily) + 18 Gia sư
         val rowMusic = LinearLayout(applicationContext).apply { orientation = LinearLayout.HORIZONTAL }
-        val quickItems = listOf(
+        val quickItems: List<Triple<String, String, () -> Unit>> = listOf(
             Triple("Thiếu nhi", "#CA8A04") {
                 hideQuickPanel()
                 lib?.playCategoryAsync("thieu_nhi")
+                Unit
             },
             Triple("Bolero", "#D97706") {
                 hideQuickPanel()
                 lib?.playCategoryAsync("bolero")
+                Unit
             },
             Triple("Nhạc trẻ", "#0891B2") {
                 hideQuickPanel()
                 lib?.playCategoryAsync("nhac_tre")
+                Unit
             },
             Triple("Cổ tích", "#7C3AED") {
                 hideQuickPanel()
                 lib?.playCategoryAsync("co_tich")
+                Unit
             },
             Triple("18 Gia sư", "#2563EB") {
                 hideQuickPanel()
                 try {
                     startActivity(Intent(applicationContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 } catch (_: Throwable) {}
+                Unit
             }
         )
         for ((i, itm) in quickItems.withIndex()) {
