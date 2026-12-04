@@ -79,7 +79,13 @@ class MinaLocalMcpServer(
                 Log.i(TAG, "MinaLocalMcpServer started at http://127.0.0.1:$PORT/mcp")
                 while (running.get()) {
                     val client = srv.accept()
-                    pool.execute { handleClient(client) }
+                    pool.execute {
+                        try {
+                            handleClient(client)
+                        } catch (e: Throwable) {
+                            Log.w(TAG, "HTTP client closed/error: ${e.message}")
+                        }
+                    }
                 }
             } catch (e: Throwable) {
                 if (running.get()) {
@@ -230,7 +236,7 @@ class MinaLocalMcpServer(
                         val info = JSONObject()
                             .put("status", "ok")
                             .put("service", "MinaLilyBridge")
-                            .put("version", "1.2.2")
+                            .put("version", "1.2.3")
                             .put("mcpEndpoint", "http://127.0.0.1:$PORT/mcp")
                             .put("tutorEndpoint", "http://127.0.0.1:$PORT/tutor")
                             .put("musicEndpoint", "http://127.0.0.1:$PORT/music")
@@ -241,10 +247,10 @@ class MinaLocalMcpServer(
                             .put("state", MinaBridgeService.currentState)
                             .put("detail", MinaBridgeService.statusDetail)
                             .put("kwsEnabled", prefs.getBoolean(MinaBridgeService.KEY_ENABLED, true))
-                            .put("micRoute", prefs.getInt(MinaBridgeService.KEY_MIC_ROUTE, 6))
-                            .put("swGainX10", prefs.getInt(MinaBridgeService.KEY_SW_GAIN_X10, 55))
-                            .put("kwsScore", prefs.getFloat(MinaBridgeService.KEY_SCORE, 2.0f).toDouble())
-                            .put("kwsThreshold", prefs.getFloat(MinaBridgeService.KEY_THRESHOLD, 0.13f).toDouble())
+                            .put("micRoute", prefs.getInt(MinaBridgeService.KEY_MIC_ROUTE, 2))
+                            .put("swGainX10", prefs.getInt(MinaBridgeService.KEY_SW_GAIN_X10, 10))
+                            .put("kwsScore", prefs.getFloat(MinaBridgeService.KEY_SCORE, 2.4f).toDouble())
+                            .put("kwsThreshold", prefs.getFloat(MinaBridgeService.KEY_THRESHOLD, 0.09f).toDouble())
                             .put("lastPeak", MinaBridgeService.lastPeakLevel)
                             .put("lastTrigger", MinaBridgeService.lastTriggerInfo)
                             .put("lastHttpRequest", lastHttpRequest)
@@ -273,10 +279,16 @@ class MinaLocalMcpServer(
     }
 
     private fun extractQueryParam(q: Map<String, String>, bodyStr: String, preferredKeys: List<String>): String {
+        val ignoredMetaKeys = setOf(
+            "mac", "uuid", "dcode", "useragent", "platform", "ver", "versioncode",
+            "ts", "timestamp", "device_id", "client_id", "token", "lang"
+        )
         for (k in preferredKeys) {
             q[k]?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
         }
-        q.values.firstOrNull { it.isNotBlank() }?.trim()?.let { return it }
+        q.entries.firstOrNull { (k, v) ->
+            k.lowercase() !in ignoredMetaKeys && v.isNotBlank()
+        }?.value?.trim()?.let { return it }
         if (bodyStr.isNotEmpty()) {
             try {
                 val obj = JSONObject(bodyStr)
@@ -285,7 +297,9 @@ class MinaLocalMcpServer(
                 }
                 val keys = obj.keys()
                 while (keys.hasNext()) {
-                    val v = obj.optString(keys.next(), "").trim()
+                    val k = keys.next()
+                    if (k.lowercase() in ignoredMetaKeys) continue
+                    val v = obj.optString(k, "").trim()
                     if (v.isNotEmpty()) return v
                 }
             } catch (_: Throwable) {
@@ -330,7 +344,8 @@ class MinaLocalMcpServer(
         val raw = pathQuery.ifBlank {
             extractQueryParam(q, bodyStr, listOf("q", "query", "song", "music", "category", "genre", "action", "cmd", "text", "input"))
         }
-        return musicLibrary.handleVoiceOrQuery(raw, cat, duckForTtsMs = 2200L)
+        // Trả về HTTP tức thì (< 5ms) để Lily không bị timeout 10s khi tải danh sách nhạc từ Archive.org!
+        return musicLibrary.handleVoiceOrQueryAsync(raw, cat, duckForTtsMs = 2200L)
     }
 
     private fun handleHttpPowerQuery(pathCmd: String, q: Map<String, String>, bodyStr: String): String {

@@ -56,7 +56,7 @@ class MinaBridgeService : Service() {
         private const val TAG = "MinaBridgeSvc"
         private const val NOTIF_CHANNEL_ID = "mina_lily_bridge_channel"
         private const val NOTIF_ID = 1808
-        private const val CURRENT_KW_SCHEMA_VERSION = 5
+        private const val CURRENT_KW_SCHEMA_VERSION = 6
 
         const val PREFS_NAME = "mina_lily_bridge_prefs"
         const val KEY_ENABLED = "listening_enabled"
@@ -108,14 +108,21 @@ HH AY1 L IH1 L IY0 @Hi_Lily
 HH AY1 L IY1 L IY0 @Hi_Lily
 HH AY1 L IY1 L IY1 @Hi_Lily
 HH AY1 L IH1 L IY1 @Hi_Lily
+HH AY1 L IY0 L IY0 @Hi_Lily
+HH AY1 L IH0 L IY0 @Hi_Lily
+HH AE1 L IH1 L IY0 @Hi_Lily
 HH AY0 L IH1 L IY0 @Hi_Lily
 HH AY0 L IY1 L IY0 @Hi_Lily
 h āi l ī l ī @Hi_Lily
+h ài l ī l ī @Hi_Lily
+h ái l ī l ī @Hi_Lily
+h āi l í l ī @Hi_Lily
+h āi l ī l í @Hi_Lily
 h āi l í l í @Hi_Lily
 h āi l ì l ì @Hi_Lily
 h āi l ī l i @Hi_Lily
 h āi l í l i @Hi_Lily
-h ái l ī l ī @Hi_Lily
+h ài l í l i @Hi_Lily
 HH EY1 L IH1 L IY0 @Hey_Lily
 HH EY1 L IY1 L IY0 @Hey_Lily
 HH EY1 L IY1 L IY1 @Hey_Lily
@@ -1143,20 +1150,20 @@ m ī n ā y íng l ài @Mina_dừng_lại
             kwFile.writeText(DEFAULT_KEYWORDS_V2, Charsets.UTF_8)
             prefs.edit()
                 .putInt(KEY_KW_SCHEMA_VER, CURRENT_KW_SCHEMA_VERSION)
-                .putInt(KEY_MIC_ROUTE, 6)
-                .putInt(KEY_SW_GAIN_X10, 55)
-                .putFloat(KEY_SCORE, 2.0f)
-                .putFloat(KEY_THRESHOLD, 0.13f)
+                .putInt(KEY_MIC_ROUTE, 2)
+                .putInt(KEY_SW_GAIN_X10, 10)
+                .putFloat(KEY_SCORE, 2.4f)
+                .putFloat(KEY_THRESHOLD, 0.09f)
                 .apply()
-            Log.i(TAG, "Upgraded keywords/audio schema to v$CURRENT_KW_SCHEMA_VERSION (VR FIR + 5.5x gain + 0.13 threshold)")
+            Log.i(TAG, "Upgraded keywords/audio schema to v$CURRENT_KW_SCHEMA_VERSION (MIC_STEREO right_ADC3 + 1.0x gain + 0.09 threshold)")
         }
         return modelDir
     }
 
     private fun createSpotterFromPrefs(modelDir: File): Long {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val score = prefs.getFloat(KEY_SCORE, 2.0f)
-        val threshold = prefs.getFloat(KEY_THRESHOLD, 0.13f)
+        val score = prefs.getFloat(KEY_SCORE, 2.4f)
+        val threshold = prefs.getFloat(KEY_THRESHOLD, 0.09f)
         return MinaKwsNative.nativeCreate(
             File(modelDir, "encoder.int8.onnx").absolutePath,
             File(modelDir, "decoder.onnx").absolutePath,
@@ -1194,7 +1201,7 @@ m ī n ā y íng l ài @Mina_dừng_lại
     private fun openMic(): Triple<AudioRecord?, AcousticEchoCanceler?, NoiseSuppressor?> {
         applyHardwareAudioParams()
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val route = prefs.getInt(KEY_MIC_ROUTE, 6)
+        val route = prefs.getInt(KEY_MIC_ROUTE, 2)
         val sampleRate = 16000
         val useStereo = (route == 1 || route == 2)
         val chMask = if (useStereo) AudioFormat.CHANNEL_IN_STEREO else AudioFormat.CHANNEL_IN_MONO
@@ -1355,8 +1362,8 @@ m ī n ā y íng l ài @Mina_dừng_lại
             micThreadActive.set(true)
 
             val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val route = prefs.getInt(KEY_MIC_ROUTE, 6)
-            val gainX10 = prefs.getInt(KEY_SW_GAIN_X10, 55).coerceIn(5, 120)
+            val route = prefs.getInt(KEY_MIC_ROUTE, 2)
+            val gainX10 = prefs.getInt(KEY_SW_GAIN_X10, 10).coerceIn(5, 120)
             val isStereo = (rec.channelCount == 2)
 
             val reader = Thread({
@@ -1615,20 +1622,22 @@ m ī n ā y íng l ài @Mina_dừng_lại
                     }
 
                     // Khẩu lệnh điều khiển chuyển động Offline tức thì (< 100ms, không cần mạng)
-                    if (kw.startsWith("@Motor_", ignoreCase = true)) {
+                    // Lưu ý: Sherpa-ONNX C API bỏ tiền tố '@' khi trả về res->keyword (vd: "Motor_Nod")
+                    val cleanKw = kw.removePrefix("@")
+                    if (cleanKw.startsWith("Motor_", ignoreCase = true)) {
                         if (!VisbotMotorController.isInitialized) {
                             VisbotMotorController.init(applicationContext)
                         }
-                        val actDesc = when (kw) {
-                            "@Motor_Forward" -> VisbotMotorController.move("forward", 1300L)
-                            "@Motor_Backward" -> VisbotMotorController.move("backward", 1300L)
-                            "@Motor_Left" -> VisbotMotorController.move("turn_left", 950L)
-                            "@Motor_Right" -> VisbotMotorController.move("turn_right", 950L)
-                            "@Motor_Nod" -> VisbotMotorController.head("nod")
-                            "@Motor_Dance" -> VisbotMotorController.dance()
-                            else -> "Đã nhận $kw"
+                        val actDesc = when (cleanKw) {
+                            "Motor_Forward" -> VisbotMotorController.move("forward", 1300L)
+                            "Motor_Backward" -> VisbotMotorController.move("backward", 1300L)
+                            "Motor_Left" -> VisbotMotorController.move("turn_left", 950L)
+                            "Motor_Right" -> VisbotMotorController.move("turn_right", 950L)
+                            "Motor_Nod" -> VisbotMotorController.head("nod")
+                            "Motor_Dance" -> VisbotMotorController.dance()
+                            else -> "Đã nhận $cleanKw"
                         }
-                        lastTriggerInfo = "$kw ($ts) -> $actDesc"
+                        lastTriggerInfo = "$cleanKw ($ts) -> $actDesc"
                         broadcastUiUpdate()
                         continue
                     }
@@ -1728,6 +1737,13 @@ m ī n ā y íng l ài @Mina_dừng_lại
                         updateState(STATE_ERROR, "Không tìm thấy ứng dụng Lily ($LILY_PKG)")
                     }
                 }
+                // Dự phòng: Nếu Lily đang ở màn hình Chat Hub (chưa kết nối) khiến launch.action không tự kích mic,
+                // sau 1.2s tự bấm nút "Kết nối" qua AccessibilityService.
+                mainHandler.postDelayed({
+                    if (!hasExternalRecorder(-1)) {
+                        MinaPowerAccessibilityService.clickLilyConnectIfVisible()
+                    }
+                }, 1200L)
             } catch (e: Throwable) {
                 Log.e(TAG, "Failed to launch Lily: ${e.message}")
             }

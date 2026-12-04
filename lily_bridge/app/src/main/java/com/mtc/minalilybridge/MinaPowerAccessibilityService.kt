@@ -51,6 +51,36 @@ class MinaPowerAccessibilityService : AccessibilityService() {
             }
         }
 
+        /**
+         * Nếu Lily đang ở màn hình Chat Hub ở trạng thái "Chưa kết nối" (nơi intent launch.action
+         * không tự kích nối), tự nhấn nút "Kết nối" giúp từ khóa "Hi Lily" hoạt động từ mọi màn hình.
+         */
+        fun clickLilyConnectIfVisible(): Boolean {
+            val svc = instanceRef?.get() ?: return false
+            return try {
+                val root = svc.rootInActiveWindow ?: return false
+                if (root.packageName?.toString() != MinaBridgeService.LILY_PKG) return false
+                val nodes = root.findAccessibilityNodeInfosByText("Kết nối") ?: emptyList()
+                for (n in nodes) {
+                    val txt = n.text?.toString()?.trim() ?: ""
+                    if (txt != "Kết nối") continue
+                    var cur: android.view.accessibility.AccessibilityNodeInfo? = n
+                    while (cur != null) {
+                        if (cur.isClickable) {
+                            val ok = cur.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+                            Log.i(TAG, "Clicked Lily 'Kết nối' button via Accessibility -> $ok")
+                            return ok
+                        }
+                        cur = cur.parent
+                    }
+                }
+                false
+            } catch (e: Throwable) {
+                Log.w(TAG, "clickLilyConnectIfVisible warning: ${e.message}")
+                false
+            }
+        }
+
         fun toggleLilyAndMenu(context: android.content.Context) {
             // Nếu đang tắt màn hình / ngủ tiết kiệm pin -> đánh thức trước
             if (MinaBridgeService.isBlackoutVisible) {

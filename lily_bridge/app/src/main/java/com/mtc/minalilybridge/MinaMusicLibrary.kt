@@ -108,11 +108,6 @@ class MinaMusicLibrary(
                         title = "Chạm Radio (Nhạc Trẻ 24/7)",
                         url = "https://vnno-ne-2-tf-multi-playlist-zmp3.zmdcdn.me/j20SDlO5EQk/zhls/playback-realtime/audio/59a2ee0ed24b3b15625a/audio.m3u8",
                         isLiveStream = true
-                    ),
-                    LilyMusicTrack(
-                        title = "XONE FM (V-Pop & US-UK 24/7)",
-                        url = "https://vnno-ne-2-tf-multi-playlist-zmp3.zmdcdn.me/Wbo0diyYozY/zhls/playback-realtime/audio/e75e51f26db784e9dda6/audio.m3u8",
-                        isLiveStream = true
                     )
                 ),
                 archiveIds = listOf(
@@ -596,6 +591,37 @@ class MinaMusicLibrary(
         } else {
             "Không phát được \"${tracks.first().title}\"."
         }
+    }
+
+    /**
+     * Phiên bản không chặn HTTP (< 5ms) cho Lily HTTP MCP: lệnh điều khiển chạy ngay,
+     * lệnh mở nhạc/thể loại chạy bất đồng bộ trên ioExecutor để tránh timeout 10s của Lily.
+     */
+    fun handleVoiceOrQueryAsync(rawQuery: String, explicitCategory: String = "", duckForTtsMs: Long = 2200L): String {
+        val raw = rawQuery.trim()
+        val norm = normalizeVi(raw)
+        when {
+            norm == "stop" || norm.contains("tat nhac") || norm.contains("dung nhac") || norm.contains("ngung nhac") -> return stop()
+            norm == "pause" || norm.contains("tam dung") -> return pause()
+            norm == "resume" || norm.contains("phat tiep") || norm.contains("tiep tuc") -> return resume()
+            norm == "next" || norm.contains("bai tiep") || norm.contains("chuyen bai") || norm.contains("bai khac") -> return next(duckForTtsMs)
+            norm == "previous" || norm == "prev" || norm.contains("bai truoc") -> return previous(duckForTtsMs)
+            norm == "status" || norm.contains("dang phat gi") -> {
+                return if (isPlaying) "Đang phát: $currentTitle ($currentGenre)." else "Hiện không có nhạc đang phát."
+            }
+        }
+        val matchedCat = categoryById(explicitCategory)
+            ?: matchCategory(raw)
+            ?: categories.first() // Mặc định mở Nhạc Thiếu Nhi khi gọi /music không kèm tham số
+        val queryToRun = if (raw.isEmpty() && explicitCategory.isEmpty()) matchedCat.id else raw
+        ioExecutor.execute {
+            try {
+                handleVoiceOrQuery(queryToRun, explicitCategory.ifBlank { matchedCat.id }, duckForTtsMs)
+            } catch (e: Throwable) {
+                Log.w(TAG, "handleVoiceOrQueryAsync error: ${e.message}")
+            }
+        }
+        return "Đang bật ${matchedCat.name} trực tiếp trên loa (giữ nguyên khuôn mặt Lily — KHÔNG mở YouTube). Hãy xác nhận thật ngắn gọn 1 câu."
     }
 
     /**
