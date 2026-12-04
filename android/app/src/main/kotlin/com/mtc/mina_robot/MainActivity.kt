@@ -405,11 +405,21 @@ class MainActivity : FlutterActivity() {
                     "robotPowerOff" -> {
                         result.success(performRobotPowerOff())
                     }
+                    "openAccessibilitySettings" -> {
+                        try {
+                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        } catch (_: Throwable) {
+                            startActivity(Intent(Settings.ACTION_SETTINGS))
+                        }
+                        result.success(true)
+                    }
                     "getBatteryStatus" -> {
                         if (!VisbotMotorController.isInitialized) {
                             VisbotMotorController.init(this)
                         }
-                        result.success(VisbotMotorController.getBatteryInfo(this))
+                        val info = VisbotMotorController.getBatteryInfo(this).toMutableMap()
+                        info["powerDialogReady"] = MinaPowerAccessibilityService.isConnected()
+                        result.success(info)
                     }
                     "holdAudioFocus" -> {
                         holdTransientAudioFocus()
@@ -807,61 +817,44 @@ class MainActivity : FlutterActivity() {
 
     /**
      * Tắt hẳn nguồn robot Visbot:
-     * 1. Dừng nhạc/radio, dừng mic & PCM, nhả WakeLock & tắt đèn màn hình.
-     * 2. Gọi API chính thức UBTECH ROSA PowerManager.shutdown() (/power/shutdown).
-     * 3. Nếu sau 1.8 giây máy chưa tự ngắt nguồn (ví dụ đang cắm sạc USB), thử gọi hộp thoại tắt nguồn Android
-     *    và chuyển vào Ngủ sâu tiết kiệm pin tối đa.
+     * 1. Nếu dịch vụ Trợ năng MinaPowerAccessibilityService đang bật (chuẩn Android SDK):
+     *    dừng loa/mic/servo & mở thẳng hộp thoại "Tắt nguồn" gốc của hệ điều hành Android (GLOBAL_ACTION_POWER_DIALOG)
+     *    để người dùng chạm 1 phát tắt phần cứng hoàn toàn (không phủ màn đen che mất nút hệ thống!).
+     * 2. Nếu chưa bật Trợ năng: trả về needsAccessibility=true để app gợi ý mở Cài đặt Trợ năng 1 lần
+     *    hoặc chuyển vào Ngủ sâu tiết kiệm pin.
      */
     private fun performRobotPowerOff(): Map<String, Any> {
         hideFloatingNavOverlay()
-        mediaStop(clearPlaylist = true)
-        stopMicCapture()
-        stopPcmPlayerInternal()
-        releaseTransientAudioFocus()
-        releaseWakeLock()
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-
         if (!VisbotMotorController.isInitialized) {
             VisbotMotorController.init(this)
         }
-        val rosaRes = VisbotMotorController.shutdown()
-        val rosaOk = rosaRes["ok"] == true
 
-        enterScreenBlackout(
-            hintText = "⏻ Đang tắt nguồn robot Visbot...\n(Nếu đang cắm cáp USB, hãy rút cáp hoặc giữ nút nguồn 3–5s)",
-            onWake = { exitPowerSaveMode(notifyFlutter = true) }
-        )
-        isPowerSaveActive = true
-
-        // Dự phòng nếu hệ thống ROSA không ngắt điện ngay (hoặc bản ROM chặn shutdown từ app)
-        mainHandler.postDelayed({
-            try {
-                val reqIntent = Intent("com.android.internal.intent.action.REQUEST_SHUTDOWN").apply {
-                    putExtra("android.intent.extra.KEY_CONFIRM", false)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                startActivity(reqIntent)
-            } catch (_: Throwable) {
-                try {
-                    val req2 = Intent("android.intent.action.ACTION_REQUEST_SHUTDOWN").apply {
-                        putExtra("android.intent.extra.KEY_CONFIRM", true)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    startActivity(req2)
-                } catch (_: Throwable) {
-                }
+        if (MinaPowerAccessibilityService.isConnected()) {
+            mediaStop(clearPlaylist = true)
+            stopMicCapture()
+            stopPcmPlayerInternal()
+            releaseTransientAudioFocus()
+            releaseWakeLock()
+            VisbotMotorController.releaseServos()
+            val opened = MinaPowerAccessibilityService.openSystemPowerDialog()
+            if (opened) {
+                android.util.Log.i("MinaPower", "Opened Android GlobalActions Power Dialog via AccessibilityService")
+                return mapOf(
+                    "ok" to true,
+                    "method" to "system_power_dialog",
+                    "needsAccessibility" to false,
+                    "message" to "Đã mở bảng Tắt nguồn gốc của Android — anh chạm 'Tắt nguồn' để tắt hẳn robot."
+                )
             }
-        }, 1800L)
-
-        return if (rosaOk) {
-            rosaRes
-        } else {
-            mapOf(
-                "ok" to false,
-                "method" to "deep_sleep_fallback",
-                "message" to "${rosaRes["message"]} Đã chuyển sang Ngủ sâu tối đa — anh có thể giữ nút nguồn thân máy 3–5 giây để tắt hẳn."
-            )
         }
+
+        android.util.Log.w("MinaPower", "MinaPowerAccessibilityService not enabled yet")
+        return mapOf(
+            "ok" to false,
+            "method" to "accessibility_needed",
+            "needsAccessibility" to true,
+            "message" to "Cần bật quyền Trợ năng 'Mina - Nút Tắt nguồn' 1 lần để mở bảng Tắt nguồn gốc của Android (hoặc dùng Ngủ sâu tiết kiệm pin)."
+        )
     }
 
     /** Tắt tối đen màn hình (hạ độ sáng đèn nền về 0 + phủ đen toàn màn) nhưng giữ nhạc nền phát liên tục. */

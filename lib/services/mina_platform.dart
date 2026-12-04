@@ -162,6 +162,8 @@ class MinaPlatform {
     return (m ?? const {}).cast<String, dynamic>();
   }
 
+  static Future<void> openAccessibilitySettings() => _ch.invokeMethod('openAccessibilitySettings');
+
   static Future<Map<String, dynamic>> getBatteryStatus() async {
     final m = await _ch.invokeMethod<Map<dynamic, dynamic>>('getBatteryStatus');
     return (m ?? const {}).cast<String, dynamic>();

@@ -237,30 +237,31 @@ class MinaBrainController extends ChangeNotifier {
     _enterWakeWordStandby();
   }
 
-  /// Tắt hẳn nguồn robot UBTECH Visbot (qua ROSA /power/shutdown + fallback an toàn).
+  /// Tắt hẳn nguồn robot UBTECH Visbot (mở hộp thoại Tắt nguồn gốc Android qua AccessibilityService).
   Future<Map<String, dynamic>> powerOffRobot() async {
     _addLog('POWER', 'Thực hiện lệnh tắt hẳn nguồn robot Visbot...');
-    _idlePowerSaveTimer?.cancel();
-    _idlePowerSaveTimer = null;
-    _connectEpoch++;
-    _sendingMicOpus = false;
-    _endSessionAfterTts = false;
-    _endSessionFallback?.cancel();
-    _mediaPausedByMina = false;
-    wakeWordService.setEnabled(false);
-    try {
-      await audioService.stopAndFlushPlayer();
-    } catch (_) {}
-    await _disconnectSocketOnly();
-    try {
-      await audioService.stopMic();
-    } catch (_) {}
-
-    _isPowerSaving = true;
-    _emotion = MinaEmotion.sleepy;
-    _subtitle = '⏻ Đang tắt nguồn robot Visbot...';
-    notifyListeners();
-    return await MinaPlatform.robotPowerOff();
+    final res = await MinaPlatform.robotPowerOff();
+    if (res['ok'] == true) {
+      _idlePowerSaveTimer?.cancel();
+      _idlePowerSaveTimer = null;
+      _connectEpoch++;
+      _sendingMicOpus = false;
+      _endSessionAfterTts = false;
+      _endSessionFallback?.cancel();
+      _mediaPausedByMina = false;
+      wakeWordService.setEnabled(false);
+      await _disconnectSocketOnly();
+      try {
+        await audioService.stopMic();
+      } catch (_) {}
+      _isPowerSaving = true;
+      _emotion = MinaEmotion.sleepy;
+      _subtitle = '⏻ Chọn "Tắt nguồn" trên bảng hệ thống (chạm mặt Mina nếu muốn hủy)';
+      notifyListeners();
+    } else {
+      _addLog('POWER', (res['message'] ?? 'Chưa bật quyền Trợ năng Tắt nguồn').toString());
+    }
+    return res;
   }
 
   /// Đổi trợ lý đang hoạt động:

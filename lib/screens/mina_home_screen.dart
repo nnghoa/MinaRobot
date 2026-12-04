@@ -103,61 +103,73 @@ class _MinaHomeScreenState extends State<MinaHomeScreen> {
 
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: const Color(0xFF0F172A),
-      builder: (ctx) => ListView(
-        shrinkWrap: true,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
               children: [
-                Text(
-                  batText,
-                  style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+                Expanded(
+                  child: Text(
+                    batText,
+                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
                 ),
-                const SizedBox(height: 2),
-                Text(autoText, style: const TextStyle(color: Colors.white54, fontSize: 10.5)),
+                Text(autoText, style: const TextStyle(color: Colors.white54, fontSize: 10)),
               ],
             ),
-          ),
-          const Divider(color: Colors.white12, height: 8),
-          ListTile(
-            dense: true,
-            leading: const Icon(Icons.battery_saver_rounded, color: Color(0xFF14B8A6), size: 22),
-            title: const Text('Tiết kiệm pin (Ngủ sâu)', style: TextStyle(color: Colors.white, fontSize: 13)),
-            subtitle: const Text(
-              'Tắt màn, dừng Mic/KWS & ngủ servo (chạm màn hoặc bấm nút trước để thức)',
-              style: TextStyle(color: Colors.white54, fontSize: 10.5),
+            const Divider(color: Colors.white12, height: 10),
+            ListTile(
+              dense: true,
+              visualDensity: const VisualDensity(vertical: -3),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              leading: const Icon(Icons.battery_saver_rounded, color: Color(0xFF14B8A6), size: 20),
+              title: const Text('Tiết kiệm pin (Ngủ sâu)', style: TextStyle(color: Colors.white, fontSize: 12.5)),
+              subtitle: const Text(
+                'Tắt màn, dừng Mic/KWS & thả cổ servo',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.white54, fontSize: 10),
+              ),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _brain.enterPowerSaveMode(manual: true);
+              },
             ),
-            onTap: () {
-              Navigator.of(ctx).pop();
-              _brain.enterPowerSaveMode(manual: true);
-            },
-          ),
-          ListTile(
-            dense: true,
-            leading: const Icon(Icons.bedtime_rounded, color: Color(0xFF38BDF8), size: 22),
-            title: const Text('Tắt màn hình (Giữ nhạc nền)', style: TextStyle(color: Colors.white, fontSize: 13)),
-            onTap: () {
-              Navigator.of(ctx).pop();
-              MinaPlatform.setScreenBlackout(true);
-            },
-          ),
-          ListTile(
-            dense: true,
-            leading: const Icon(Icons.power_settings_new_rounded, color: Color(0xFFEF4444), size: 22),
-            title: const Text('Tắt hẳn nguồn robot', style: TextStyle(color: Color(0xFFFCA5A5), fontSize: 13)),
-            subtitle: const Text(
-              'Ngắt nguồn hoàn toàn khi không sử dụng lâu',
-              style: TextStyle(color: Colors.white54, fontSize: 10.5),
+            ListTile(
+              dense: true,
+              visualDensity: const VisualDensity(vertical: -3),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              leading: const Icon(Icons.bedtime_rounded, color: Color(0xFF38BDF8), size: 20),
+              title: const Text('Tắt màn hình (Giữ nhạc nền)', style: TextStyle(color: Colors.white, fontSize: 12.5)),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                MinaPlatform.setScreenBlackout(true);
+              },
             ),
-            onTap: () {
-              Navigator.of(ctx).pop();
-              LauncherMenuScreen.confirmAndPowerOff(context, _brain);
-            },
-          ),
-        ],
+            ListTile(
+              dense: true,
+              visualDensity: const VisualDensity(vertical: -3),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              leading: const Icon(Icons.power_settings_new_rounded, color: Color(0xFFEF4444), size: 20),
+              title: const Text('Tắt hẳn nguồn robot', style: TextStyle(color: Color(0xFFFCA5A5), fontSize: 12.5)),
+              subtitle: const Text(
+                'Mở bảng Tắt nguồn gốc của Android',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.white54, fontSize: 10),
+              ),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                LauncherMenuScreen.confirmAndPowerOff(context, _brain);
+              },
+            ),
+          ],
+        ),
       ),
     );
   }

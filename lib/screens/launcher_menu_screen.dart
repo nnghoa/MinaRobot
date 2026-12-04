@@ -319,10 +319,58 @@ class LauncherMenuScreen extends StatelessWidget {
       ),
     );
     if (confirmed == true) {
+      final res = await brain.powerOffRobot();
+      if (res['needsAccessibility'] == true && context.mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: const Color(0xFF0F172A),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: const BorderSide(color: Color(0xFF14B8A6), width: 1),
+            ),
+            titlePadding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+            contentPadding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+            actionsPadding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+            title: const Text(
+              'Bật quyền Tắt nguồn 1 lần',
+              style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+            content: const Text(
+              'Bật mục "Mina - Nút Tắt nguồn" trong Trợ năng để mở bảng Tắt nguồn gốc của Android ngay trong app.',
+              style: TextStyle(color: Colors.white70, fontSize: 11),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  if (popParentOnConfirm && context.mounted) {
+                    Navigator.of(context).pop();
+                  }
+                  brain.enterPowerSaveMode(manual: true);
+                },
+                child: const Text('Ngủ tiết kiệm pin', style: TextStyle(color: Color(0xFF14B8A6), fontSize: 11.5)),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF0EA5E9),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                ),
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  MinaPlatform.openAccessibilitySettings();
+                },
+                child: const Text('Mở Trợ năng', style: TextStyle(fontSize: 11.5)),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
       if (popParentOnConfirm && context.mounted) {
         Navigator.of(context).pop();
       }
-      await brain.powerOffRobot();
     }
   }
 

@@ -233,10 +233,33 @@ object VisbotMotorController {
     }
 
     /**
-     * Tắt hẳn nguồn robot Visbot thông qua dịch vụ UBTECH ROSA PowerManager (/power/shutdown).
+     * Ngắt lực giữ động cơ cổ servo (/servo/release — đã xác thực có trên Visbot_SystemServices_Rosa)
+     * để tiết kiệm tối đa dòng tiêu thụ khi vào chế độ Tiết kiệm pin hoặc Tắt nguồn.
+     */
+    fun releaseServos(): Boolean {
+        stopInternal()
+        val srv = servoManager ?: return false
+        return try {
+            val ids = try {
+                srv.deviceList?.mapNotNull { it.id }?.takeIf { it.isNotEmpty() }
+            } catch (_: Throwable) {
+                null
+            } ?: listOf("head")
+            srv.release(ids)
+                .done { Log.i(TAG, "ROSA /servo/release succeeded for $ids") }
+                .fail { err -> Log.w(TAG, "ROSA /servo/release failed: ${err?.message}") }
+            true
+        } catch (e: Throwable) {
+            Log.w(TAG, "releaseServos() warning: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Tắt hẳn nguồn robot Visbot thông qua dịch vụ UBTECH ROSA PowerManager (/power/shutdown) nếu ROM hỗ trợ.
      */
     fun shutdown(): Map<String, Any> {
-        stopInternal()
+        releaseServos()
         val pm = powerManager ?: return mapOf(
             "ok" to false,
             "method" to "none",
@@ -245,7 +268,7 @@ object VisbotMotorController {
         return try {
             pm.shutdown()
                 .done { Log.i(TAG, "ROSA /power/shutdown succeeded") }
-                .fail { err -> Log.w(TAG, "ROSA /power/shutdown failed: ${err?.message}") }
+                .fail { err -> Log.w(TAG, "ROSA /power/shutdown not supported on this ROM: ${err?.message}") }
             mapOf(
                 "ok" to true,
                 "method" to "rosa_shutdown",
@@ -262,36 +285,17 @@ object VisbotMotorController {
     }
 
     /**
-     * Đưa hệ thống servo/động cơ Visbot vào chế độ ngủ sâu tiết kiệm pin (/power/sleep).
+     * Đưa hệ thống servo/động cơ Visbot vào trạng thái thả lỏng tiết kiệm điện (/servo/release).
      */
     fun sleep(): Boolean {
-        stopInternal()
-        val pm = powerManager ?: return false
-        return try {
-            pm.sleep()
-                .done { Log.i(TAG, "ROSA /power/sleep succeeded") }
-                .fail { err -> Log.w(TAG, "ROSA /power/sleep failed: ${err?.message}") }
-            true
-        } catch (e: Throwable) {
-            Log.w(TAG, "sleep() warning: ${e.message}")
-            false
-        }
+        return releaseServos()
     }
 
     /**
-     * Đánh thức hệ thống Visbot từ chế độ ngủ sâu (/power/wake-up).
+     * Đánh thức lại hệ thống Visbot (servo tự kích hoạt lại ở lần xoay đầu kế tiếp).
      */
     fun wakeUp(): Boolean {
-        val pm = powerManager ?: return false
-        return try {
-            pm.wakeUp()
-                .done { Log.i(TAG, "ROSA /power/wake-up succeeded") }
-                .fail { err -> Log.w(TAG, "ROSA /power/wake-up failed: ${err?.message}") }
-            true
-        } catch (e: Throwable) {
-            Log.w(TAG, "wakeUp() warning: ${e.message}")
-            false
-        }
+        return isInitialized
     }
 
     /**
