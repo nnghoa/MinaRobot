@@ -224,7 +224,7 @@ class MinaLocalMcpServer(
                         val info = JSONObject()
                             .put("status", "ok")
                             .put("service", "MinaLilyBridge")
-                            .put("version", "1.2.0")
+                            .put("version", "1.2.1")
                             .put("mcpEndpoint", "http://127.0.0.1:$PORT/mcp")
                             .put("tutorEndpoint", "http://127.0.0.1:$PORT/tutor")
                             .put("musicEndpoint", "http://127.0.0.1:$PORT/music")

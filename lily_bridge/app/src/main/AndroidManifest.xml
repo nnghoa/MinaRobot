@@ -19,6 +19,7 @@
 
     <queries>
         <package android:name="com.sensornotes.xiaozhi" />
+        <package android:name="ca.dstudio.atvlauncher.pro" />
         <package android:name="org.smarttube.stable" />
         <package android:name="com.google.android.youtube.tv" />
         <package android:name="vng.zing.mp3" />
@@ -41,6 +42,23 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Màn hình chính (Home Launcher) dẫn thẳng vào gương mặt trò chuyện Lily khi mở nguồn -->
+        <activity
+            android:name=".LilyHomeActivity"
+            android:label="Gương mặt Lily (Mặc định)"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
 

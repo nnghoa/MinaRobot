@@ -86,6 +86,8 @@ class MinaBridgeService : Service() {
         const val ACTION_POWER_SAVE = "com.mtc.mina_lily_bridge.POWER_SAVE"
         const val ACTION_SCREEN_OFF = "com.mtc.mina_lily_bridge.SCREEN_OFF"
         const val ACTION_POWER_OFF = "com.mtc.mina_lily_bridge.POWER_OFF"
+        const val ACTION_WAKE_FROM_BLACKOUT = "com.mtc.mina_lily_bridge.WAKE_FROM_BLACKOUT"
+        const val ACTION_TOGGLE_LILY_MENU = "com.mtc.mina_lily_bridge.TOGGLE_LILY_MENU"
         const val ACTION_MUSIC_CMD = "com.mtc.mina_lily_bridge.MUSIC_CMD"
         const val ACTION_UPDATE_FLOATING_PILL = "com.mtc.mina_lily_bridge.UPDATE_FLOATING_PILL"
         const val ACTION_UI_UPDATE = "com.mtc.mina_lily_bridge.UI_UPDATE"
@@ -189,6 +191,10 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
 
         @Volatile
         var activeMusicLibrary: MinaMusicLibrary? = null
+            private set
+
+        @Volatile
+        var isBlackoutVisible: Boolean = false
             private set
 
         fun getKeywordsFile(context: Context): File {
@@ -331,6 +337,12 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
             }
             ACTION_POWER_OFF -> {
                 mainHandler.post { performPowerOffFromService() }
+            }
+            ACTION_WAKE_FROM_BLACKOUT -> {
+                mainHandler.post { exitBlackoutOverlay() }
+            }
+            ACTION_TOGGLE_LILY_MENU -> {
+                mainHandler.post { MinaPowerAccessibilityService.toggleLilyAndMenu(applicationContext) }
             }
             ACTION_UPDATE_FLOATING_PILL -> {
                 applyFloatingPillPolicy()
@@ -1028,12 +1040,14 @@ M IY1 N AA0 Y IH1 NG L AY1 @Mina_dừng_lại
             }
             windowManager.addView(cover, lp)
             blackoutOverlayView = cover
+            isBlackoutVisible = true
         } catch (t: Throwable) {
             Log.w(TAG, "enterBlackoutOverlay failed: ${t.message}")
         }
     }
 
     private fun exitBlackoutOverlay() {
+        isBlackoutVisible = false
         val v = blackoutOverlayView
         blackoutOverlayView = null
         if (v != null) {
