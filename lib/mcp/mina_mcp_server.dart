@@ -30,6 +30,12 @@ class MinaMcpServer {
   /// Báo cho controller biết người dùng chủ động yêu cầu dừng/tạm dừng nhạc (không tự phát lại sau TTS).
   final void Function()? onMediaStoppedOrPaused;
 
+  /// Yêu cầu vào chế độ ngủ tiết kiệm pin sâu (tắt màn hình, dừng Mic/KWS, ngủ servo).
+  final Future<void> Function()? onPowerSave;
+
+  /// Yêu cầu tắt hẳn nguồn robot Visbot.
+  final Future<Map<String, dynamic>> Function()? onPowerOff;
+
   /// Câu nói STT gần nhất của người dùng (dùng để đảm bảo CHỈ mở YouTube khi nói rõ "YouTube / xem video").
   final String Function()? lastUserSpeech;
 
@@ -49,6 +55,8 @@ class MinaMcpServer {
     this.onResetTopic,
     required this.onMediaStarted,
     this.onMediaStoppedOrPaused,
+    this.onPowerSave,
+    this.onPowerOff,
     this.lastUserSpeech,
     required this.deviceMac,
     required this.clientId,
@@ -92,7 +100,7 @@ class MinaMcpServer {
           },
           'serverInfo': {
             'name': 'MinaVisbot',
-            'version': '2.0.0',
+            'version': '2.5.0',
           },
         },
       };
@@ -431,6 +439,27 @@ class MinaMcpServer {
         },
       },
       {
+        'name': 'self.robot.power',
+        'description':
+            'Quản lý pin và nguồn điện của robot Visbot: kiểm tra phần trăm pin ("còn bao nhiêu pin", "kiểm tra pin"), '
+            'bật chế độ ngủ sâu tiết kiệm pin ("đi ngủ đi", "bật tiết kiệm pin", "nghỉ ngơi đi"), '
+            'hoặc tắt hẳn nguồn robot ("tắt nguồn", "tắt máy đi", "tắt robot").',
+        'inputSchema': {
+          'type': 'object',
+          'properties': {
+            'action': {
+              'type': 'string',
+              'enum': ['battery_status', 'power_save', 'shutdown'],
+              'description':
+                  'battery_status: xem % pin & trạng thái sạc; '
+                  'power_save: vào chế độ ngủ sâu tiết kiệm pin (chạm màn hình hoặc bấm nút trước để đánh thức); '
+                  'shutdown: tắt hẳn nguồn robot Visbot.',
+            },
+          },
+          'required': ['action'],
+        },
+      },
+      {
         'name': 'self.humanoid.perform',
         'description':
             'Điều khiển robot hình người SUPER-M V6.1 / Robonova-II (kết nối qua Bluetooth HC-06) đi tự hành tránh vật cản '
@@ -636,6 +665,32 @@ class MinaMcpServer {
         final ang = _asInt(args['angle'])?.toDouble();
         onEmotionChanged(MinaEmotion.happy);
         return await MinaPlatform.robotHead(act, angle: ang);
+
+      case 'self.robot.power':
+        final act = args['action']?.toString() ?? 'battery_status';
+        if (act == 'battery_status') {
+          final bat = await MinaPlatform.getBatteryStatus();
+          final lvl = _asInt(bat['level']) ?? -1;
+          final charging = bat['charging'] == true;
+          if (lvl < 0) return 'Hiện chưa đọc được mức pin của robot.';
+          final chargeTxt = charging ? 'đang cắm sạc' : 'đang dùng pin';
+          return 'Pin robot hiện còn $lvl% ($chargeTxt).';
+        }
+        if (act == 'power_save') {
+          onEmotionChanged(MinaEmotion.sleepy);
+          Future<void>.delayed(const Duration(milliseconds: 2200), () {
+            onPowerSave?.call();
+          });
+          return 'Đã kích hoạt chế độ ngủ sâu tiết kiệm pin (tắt màn hình, Mic, KWS và ngủ động cơ; chạm màn hình hoặc bấm nút trước để đánh thức). Hãy chào ngắn 1 câu rồi nghỉ.';
+        }
+        if (act == 'shutdown') {
+          onEmotionChanged(MinaEmotion.sleepy);
+          Future<void>.delayed(const Duration(milliseconds: 2600), () {
+            onPowerOff?.call();
+          });
+          return 'Sẽ tắt hẳn nguồn robot Visbot ngay sau câu chào tạm biệt. Hãy nói tạm biệt thật ngắn 1 câu.';
+        }
+        return 'Hành động nguồn không hợp lệ: $act';
 
       case 'self.humanoid.perform':
         final act = args['action']?.toString() ?? 'bow';

@@ -1,6 +1,9 @@
 package com.mtc.mina_robot
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -8,6 +11,7 @@ import com.ubtrobot.Robot
 import com.ubtrobot.async.Cancelable
 import com.ubtrobot.locomotion.LocomotionManager
 import com.ubtrobot.locomotion.LocomotionOption
+import com.ubtrobot.power.PowerManager as UbtPowerManager
 import com.ubtrobot.sensor.SensorDevice
 import com.ubtrobot.sensor.SensorEvent
 import com.ubtrobot.sensor.SensorListener
@@ -32,6 +36,7 @@ object VisbotMotorController {
     private var locomotionManager: LocomotionManager? = null
     private var servoManager: ServoManager? = null
     private var sensorManager: SensorManager? = null
+    private var powerManager: UbtPowerManager? = null
     private var sensorsRegistered: Boolean = false
     private var lastSensorPressMs: Long = 0L
     private var currentLocomotionPromise: Cancelable? = null
@@ -49,9 +54,10 @@ object VisbotMotorController {
             locomotionManager = global.getSystemService("locomotion") as? LocomotionManager
             servoManager = global.getSystemService("servo") as? ServoManager
             sensorManager = global.getSystemService("sensor") as? SensorManager
+            powerManager = global.getSystemService("power") as? UbtPowerManager
             registerPhysicalButtonSensors()
-            isInitialized = (locomotionManager != null || servoManager != null)
-            lastStatusMessage = "UBTECH SDK OK (loco=${locomotionManager != null}, servo=${servoManager != null}, sensor=${sensorManager != null})"
+            isInitialized = (locomotionManager != null || servoManager != null || powerManager != null)
+            lastStatusMessage = "UBTECH SDK OK (loco=${locomotionManager != null}, servo=${servoManager != null}, power=${powerManager != null})"
             Log.i(TAG, lastStatusMessage)
         } catch (e: Throwable) {
             isInitialized = false
@@ -224,6 +230,111 @@ object VisbotMotorController {
     fun stop(): String {
         stopInternal()
         return "Đã dừng bánh xe."
+    }
+
+    /**
+     * Tắt hẳn nguồn robot Visbot thông qua dịch vụ UBTECH ROSA PowerManager (/power/shutdown).
+     */
+    fun shutdown(): Map<String, Any> {
+        stopInternal()
+        val pm = powerManager ?: return mapOf(
+            "ok" to false,
+            "method" to "none",
+            "message" to "Dịch vụ nguồn ROSA chưa sẵn sàng ($lastStatusMessage)"
+        )
+        return try {
+            pm.shutdown()
+                .done { Log.i(TAG, "ROSA /power/shutdown succeeded") }
+                .fail { err -> Log.w(TAG, "ROSA /power/shutdown failed: ${err?.message}") }
+            mapOf(
+                "ok" to true,
+                "method" to "rosa_shutdown",
+                "message" to "Đã gửi lệnh tắt nguồn hệ thống UBTECH ROSA."
+            )
+        } catch (e: Throwable) {
+            Log.e(TAG, "shutdown() exception", e)
+            mapOf(
+                "ok" to false,
+                "method" to "rosa_error",
+                "message" to "Lỗi gửi lệnh tắt nguồn ROSA: ${e.message}"
+            )
+        }
+    }
+
+    /**
+     * Đưa hệ thống servo/động cơ Visbot vào chế độ ngủ sâu tiết kiệm pin (/power/sleep).
+     */
+    fun sleep(): Boolean {
+        stopInternal()
+        val pm = powerManager ?: return false
+        return try {
+            pm.sleep()
+                .done { Log.i(TAG, "ROSA /power/sleep succeeded") }
+                .fail { err -> Log.w(TAG, "ROSA /power/sleep failed: ${err?.message}") }
+            true
+        } catch (e: Throwable) {
+            Log.w(TAG, "sleep() warning: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Đánh thức hệ thống Visbot từ chế độ ngủ sâu (/power/wake-up).
+     */
+    fun wakeUp(): Boolean {
+        val pm = powerManager ?: return false
+        return try {
+            pm.wakeUp()
+                .done { Log.i(TAG, "ROSA /power/wake-up succeeded") }
+                .fail { err -> Log.w(TAG, "ROSA /power/wake-up failed: ${err?.message}") }
+            true
+        } catch (e: Throwable) {
+            Log.w(TAG, "wakeUp() warning: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Đọc phần trăm pin, trạng thái sạc, điện áp & nhiệt độ (kết hợp ROSA & Android BatteryManager).
+     */
+    fun getBatteryInfo(context: Context): Map<String, Any> {
+        var level = -1
+        var charging = false
+        var voltageMv = -1
+        var tempC = 0.0
+
+        try {
+            val bm = context.applicationContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            if (bm != null) {
+                val rawLvl = bm.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = bm.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+                if (rawLvl >= 0) level = (rawLvl * 100) / scale
+                val status = bm.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+                voltageMv = bm.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)
+                tempC = bm.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10.0
+            }
+        } catch (_: Throwable) {
+        }
+
+        if (level < 0) {
+            try {
+                val props = powerManager?.batteryProperties
+                if (props != null) {
+                    level = props.level
+                    charging = props.isChargerAcOnline || props.isChargingStationOnline || props.isFull
+                }
+            } catch (_: Throwable) {
+            }
+        }
+
+        return mapOf(
+            "level" to level,
+            "charging" to charging,
+            "voltageMv" to voltageMv,
+            "tempC" to tempC,
+            "hasRosaPower" to (powerManager != null)
+        )
     }
 
     private fun stopInternal() {

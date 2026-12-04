@@ -138,10 +138,11 @@ class MainActivity : FlutterActivity() {
     private var mediaPlaylistIndex = 0
     private var mediaConsecutiveErrors = 0
 
-    // Nút nổi điều hướng nhanh [🏠 Mina | 🌙 Tắt màn] khi mở Zing MP3 / NewPipe & lớp phủ tắt màn hình nghe nhạc
+    // Nút nổi điều hướng nhanh [🏠 Mina | 🌙 Tắt màn] khi mở Zing MP3 / NewPipe & lớp phủ tắt màn hình / ngủ tiết kiệm pin
     private var floatingPillView: View? = null
     private var systemBlackoutView: View? = null
     private var localBlackoutView: View? = null
+    private var isPowerSaveActive: Boolean = false
     private val transientAudioFocusListener = AudioManager.OnAudioFocusChangeListener { }
 
     override fun onResume() {
@@ -232,6 +233,10 @@ class MainActivity : FlutterActivity() {
         if (now - lastFrontButtonMs < 350L) return
         lastFrontButtonMs = now
         mainHandler.post {
+            if (isPowerSaveActive) {
+                exitPowerSaveMode(notifyFlutter = true)
+                return@post
+            }
             if (localBlackoutView != null || systemBlackoutView != null) {
                 exitScreenBlackout()
                 return@post
@@ -386,6 +391,25 @@ class MainActivity : FlutterActivity() {
                         val enable = call.argument<Boolean>("enable") ?: true
                         if (enable) enterScreenBlackout() else exitScreenBlackout()
                         result.success(true)
+                    }
+                    "setPowerSaveMode" -> {
+                        val enable = call.argument<Boolean>("enable") ?: true
+                        val releaseCpuWakeLock = call.argument<Boolean>("releaseWakeLock") ?: true
+                        if (enable) {
+                            enterPowerSaveMode(releaseCpuWakeLock)
+                        } else {
+                            exitPowerSaveMode(notifyFlutter = false)
+                        }
+                        result.success(true)
+                    }
+                    "robotPowerOff" -> {
+                        result.success(performRobotPowerOff())
+                    }
+                    "getBatteryStatus" -> {
+                        if (!VisbotMotorController.isInitialized) {
+                            VisbotMotorController.init(this)
+                        }
+                        result.success(VisbotMotorController.getBatteryInfo(this))
                     }
                     "holdAudioFocus" -> {
                         holdTransientAudioFocus()
@@ -736,17 +760,126 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /**
+     * Chế độ Tiết kiệm pin / Ngủ sâu thật sự:
+     * - Tắt đèn nền màn hình (bỏ FLAG_KEEP_SCREEN_ON + screenBrightness = 0 + phủ đen toàn màn).
+     * - Nhả CPU PARTIAL_WAKE_LOCK để chip MT8167 vào trạng thái ngủ thấp điện.
+     * - Gửi lệnh /power/sleep tới UBTECH ROSA để ngắt nguồn chờ servo/bánh xe.
+     * Chạm màn hình hoặc bấm nút trước thân máy sẽ đánh thức Mina tức thì!
+     */
+    private fun enterPowerSaveMode(releaseCpuWakeLock: Boolean) {
+        if (isPowerSaveActive) return
+        isPowerSaveActive = true
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (releaseCpuWakeLock) {
+            releaseWakeLock()
+        }
+        try {
+            if (!VisbotMotorController.isInitialized) VisbotMotorController.init(this)
+            VisbotMotorController.sleep()
+        } catch (_: Throwable) {
+        }
+        enterScreenBlackout(
+            hintText = "💤 Chế độ Tiết kiệm pin\nChạm màn hình hoặc bấm nút trước để đánh thức",
+            onWake = { exitPowerSaveMode(notifyFlutter = true) }
+        )
+        android.util.Log.i("MinaPower", "Entered Power Save mode (releaseCpuWakeLock=$releaseCpuWakeLock)")
+    }
+
+    private fun exitPowerSaveMode(notifyFlutter: Boolean) {
+        val wasActive = isPowerSaveActive
+        isPowerSaveActive = false
+        exitScreenBlackout()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        acquireWakeLock()
+        try {
+            if (!VisbotMotorController.isInitialized) VisbotMotorController.init(this)
+            VisbotMotorController.wakeUp()
+        } catch (_: Throwable) {
+        }
+        if (wasActive && notifyFlutter) {
+            mainHandler.post {
+                platformChannel?.invokeMethod("onPowerSaveExited", null)
+            }
+        }
+        android.util.Log.i("MinaPower", "Exited Power Save mode (notifyFlutter=$notifyFlutter)")
+    }
+
+    /**
+     * Tắt hẳn nguồn robot Visbot:
+     * 1. Dừng nhạc/radio, dừng mic & PCM, nhả WakeLock & tắt đèn màn hình.
+     * 2. Gọi API chính thức UBTECH ROSA PowerManager.shutdown() (/power/shutdown).
+     * 3. Nếu sau 1.8 giây máy chưa tự ngắt nguồn (ví dụ đang cắm sạc USB), thử gọi hộp thoại tắt nguồn Android
+     *    và chuyển vào Ngủ sâu tiết kiệm pin tối đa.
+     */
+    private fun performRobotPowerOff(): Map<String, Any> {
+        hideFloatingNavOverlay()
+        mediaStop(clearPlaylist = true)
+        stopMicCapture()
+        stopPcmPlayerInternal()
+        releaseTransientAudioFocus()
+        releaseWakeLock()
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        if (!VisbotMotorController.isInitialized) {
+            VisbotMotorController.init(this)
+        }
+        val rosaRes = VisbotMotorController.shutdown()
+        val rosaOk = rosaRes["ok"] == true
+
+        enterScreenBlackout(
+            hintText = "⏻ Đang tắt nguồn robot Visbot...\n(Nếu đang cắm cáp USB, hãy rút cáp hoặc giữ nút nguồn 3–5s)",
+            onWake = { exitPowerSaveMode(notifyFlutter = true) }
+        )
+        isPowerSaveActive = true
+
+        // Dự phòng nếu hệ thống ROSA không ngắt điện ngay (hoặc bản ROM chặn shutdown từ app)
+        mainHandler.postDelayed({
+            try {
+                val reqIntent = Intent("com.android.internal.intent.action.REQUEST_SHUTDOWN").apply {
+                    putExtra("android.intent.extra.KEY_CONFIRM", false)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(reqIntent)
+            } catch (_: Throwable) {
+                try {
+                    val req2 = Intent("android.intent.action.ACTION_REQUEST_SHUTDOWN").apply {
+                        putExtra("android.intent.extra.KEY_CONFIRM", true)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(req2)
+                } catch (_: Throwable) {
+                }
+            }
+        }, 1800L)
+
+        return if (rosaOk) {
+            rosaRes
+        } else {
+            mapOf(
+                "ok" to false,
+                "method" to "deep_sleep_fallback",
+                "message" to "${rosaRes["message"]} Đã chuyển sang Ngủ sâu tối đa — anh có thể giữ nút nguồn thân máy 3–5 giây để tắt hẳn."
+            )
+        }
+    }
+
     /** Tắt tối đen màn hình (hạ độ sáng đèn nền về 0 + phủ đen toàn màn) nhưng giữ nhạc nền phát liên tục. */
-    private fun enterScreenBlackout() {
+    private fun enterScreenBlackout(
+        hintText: String = "🌙 Đang phát nhạc tắt màn hình\nChạm bất kỳ đâu để sáng lại",
+        onWake: (() -> Unit)? = null
+    ) {
+        val wakeCallback = onWake ?: { exitScreenBlackout() }
         if (canDrawSystemOverlay()) {
             if (systemBlackoutView != null) return
             try {
                 val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
                 val hint = TextView(applicationContext).apply {
-                    text = "🌙 Đang phát nhạc tắt màn hình\nChạm bất kỳ đâu để sáng lại"
-                    textSize = 12f
-                    setTextColor(0x99FFFFFF.toInt())
+                    text = hintText
+                    textSize = 11.5f
+                    setTextColor(0xBBFFFFFF.toInt())
                     gravity = Gravity.CENTER
+                    setPadding(16, 16, 16, 16)
                 }
                 val cover = FrameLayout(applicationContext).apply {
                     setBackgroundColor(Color.BLACK)
@@ -757,9 +890,9 @@ class MainActivity : FlutterActivity() {
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         Gravity.CENTER
                     ))
-                    setOnClickListener { exitScreenBlackout() }
+                    setOnClickListener { wakeCallback() }
                 }
-                hint.postDelayed({ hint.animate().alpha(0f).setDuration(600).start() }, 1600)
+                hint.postDelayed({ hint.animate().alpha(0f).setDuration(600).start() }, 1800)
 
                 val params = WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT,
@@ -787,11 +920,24 @@ class MainActivity : FlutterActivity() {
         lp.screenBrightness = 0.0f
         window.attributes = lp
 
+        val hint = TextView(this).apply {
+            text = hintText
+            textSize = 11.5f
+            setTextColor(0xBBFFFFFF.toInt())
+            gravity = Gravity.CENTER
+            setPadding(16, 16, 16, 16)
+        }
         val cover = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             isClickable = true
-            setOnClickListener { exitScreenBlackout() }
+            addView(hint, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER
+            ))
+            setOnClickListener { wakeCallback() }
         }
+        hint.postDelayed({ hint.animate().alpha(0f).setDuration(600).start() }, 1800)
         localBlackoutView = cover
         content.addView(cover, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1283,12 +1429,22 @@ class MainActivity : FlutterActivity() {
 
     private fun acquireWakeLock() {
         try {
+            if (wakeLock?.isHeld == true) return
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MinaVisbot::VoiceWakeLock").apply {
+                setReferenceCounted(false)
                 acquire()
             }
         } catch (_: Throwable) {
         }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        } catch (_: Throwable) {
+        }
+        wakeLock = null
     }
 
     override fun onDestroy() {

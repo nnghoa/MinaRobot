@@ -23,6 +23,7 @@ import 'xiaozhi_ota_service.dart';
 /// - Tự giảm/tạm dừng radio khi đang nói chuyện, phát tiếp khi xong
 class MinaBrainController extends ChangeNotifier {
   static const String _prefActiveAssistant = 'mina_active_assistant';
+  static const String _prefAutoPowerSaveMinutes = 'mina_auto_power_save_min';
 
   final MinaAudioService audioService = MinaAudioService();
   final XiaozhiOtaService otaService = XiaozhiOtaService();
@@ -39,6 +40,8 @@ class MinaBrainController extends ChangeNotifier {
   String _deviceMac = '';
   String _clientId = '';
   String _activeAssistantId = AssistantCatalog.defaultId;
+  int _autoPowerSaveMinutes = 3;
+  bool _isPowerSaving = false;
   final Map<String, String?> _pairingByAssistant = {};
   final List<MinaLogEntry> _logs = [];
 
@@ -57,6 +60,7 @@ class MinaBrainController extends ChangeNotifier {
   Timer? _mcpReadyFallbackTimer;
   Timer? _connectWatchdog;
   Timer? _endSessionFallback;
+  Timer? _idlePowerSaveTimer;
   StreamSubscription<Uint8List>? _micSub;
 
   MinaEmotion get emotion => _emotion;
@@ -65,6 +69,8 @@ class MinaBrainController extends ChangeNotifier {
   String get lastUserSpeech => _lastUserSpeech;
   String? get pairingCode => _pairingCode;
   String get deviceMac => _deviceMac;
+  int get autoPowerSaveMinutes => _autoPowerSaveMinutes;
+  bool get isPowerSaving => _isPowerSaving;
   List<MinaLogEntry> get logs => List.unmodifiable(_logs);
   AssistantProfile get activeAssistant => AssistantCatalog.byId(_activeAssistantId);
   bool get isInConversation =>
@@ -90,6 +96,8 @@ class MinaBrainController extends ChangeNotifier {
       onResetTopic: () => resetTopicAndListen(reason: 'MCP reset_topic'),
       onMediaStarted: _onMediaStartedByTool,
       onMediaStoppedOrPaused: () => _mediaPausedByMina = false,
+      onPowerSave: () => enterPowerSaveMode(manual: true),
+      onPowerOff: powerOffRobot,
       lastUserSpeech: () => _lastUserSpeech,
       deviceMac: () => _deviceMac,
       clientId: () => _clientId,
@@ -102,6 +110,7 @@ class MinaBrainController extends ChangeNotifier {
     _addLog('SYSTEM', 'Khởi tạo Mina Visbot v${XiaozhiOtaService.appVersion}...');
     final prefs = await SharedPreferences.getInstance();
     _activeAssistantId = AssistantCatalog.byId(prefs.getString(_prefActiveAssistant)).id;
+    _autoPowerSaveMinutes = prefs.getInt(_prefAutoPowerSaveMinutes) ?? 3;
 
     opusCodec.init(encodeSampleRate: 16000, decodeSampleRate: 24000);
     await audioService.initPlayer(24000);
@@ -114,6 +123,8 @@ class MinaBrainController extends ChangeNotifier {
     }
 
     _micSub = audioService.pcm16kFrames.listen(_onPcmFrameFromMic);
+
+    MinaPlatform.setPowerSaveExitedHandler(() => exitPowerSaveMode());
 
     MinaPlatform.setBroadcastCommandHandler((say, assistant, resetTopic) async {
       if (resetTopic) {
@@ -130,6 +141,126 @@ class MinaBrainController extends ChangeNotifier {
 
     await refreshOtaStatus();
     _enterWakeWordStandby();
+  }
+
+  /// Thiết lập thời gian tự động ngủ tiết kiệm pin khi không sử dụng (0 = tắt, mặc định 3 phút).
+  Future<void> setAutoPowerSaveMinutes(int minutes) async {
+    _autoPowerSaveMinutes = minutes.clamp(0, 60);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_prefAutoPowerSaveMinutes, _autoPowerSaveMinutes);
+    _addLog(
+      'POWER',
+      _autoPowerSaveMinutes == 0
+          ? 'Đã tắt tự động tiết kiệm pin.'
+          : 'Tự động ngủ tiết kiệm pin sau $_autoPowerSaveMinutes phút chờ.',
+    );
+    if (_autoPowerSaveMinutes == 0) {
+      _idlePowerSaveTimer?.cancel();
+      _idlePowerSaveTimer = null;
+    } else if (!isInConversation && !_isPowerSaving) {
+      recordUserActivity();
+    }
+    notifyListeners();
+  }
+
+  /// Đặt lại bộ đếm tự động ngủ tiết kiệm pin mỗi khi người dùng tương tác.
+  void recordUserActivity() {
+    _idlePowerSaveTimer?.cancel();
+    _idlePowerSaveTimer = null;
+    if (_autoPowerSaveMinutes <= 0 || _isPowerSaving || isInConversation) return;
+    _idlePowerSaveTimer = Timer(Duration(minutes: _autoPowerSaveMinutes), () {
+      unawaited(enterPowerSaveMode(manual: false));
+    });
+  }
+
+  /// Vào chế độ Tiết kiệm pin sâu (tắt màn hình, dừng Mic & Sherpa-ONNX KWS, nhả CPU WakeLock & ngủ servo ROSA).
+  /// Nếu tự động kích hoạt khi đang phát nhạc nền -> chỉ tắt đèn màn hình để giữ nhạc phát liên tục.
+  Future<void> enterPowerSaveMode({bool manual = false}) async {
+    if (_isPowerSaving) return;
+    if (!manual) {
+      if (isInConversation) return;
+      try {
+        final media = await MinaPlatform.mediaState();
+        if (media['playing'] == true) {
+          _addLog('POWER', 'Đang phát nhạc -> tự tắt đèn màn hình tiết kiệm pin (giữ nguyên nhạc).');
+          await MinaPlatform.setScreenBlackout(true);
+          return;
+        }
+      } catch (_) {}
+    }
+
+    _idlePowerSaveTimer?.cancel();
+    _idlePowerSaveTimer = null;
+    _connectEpoch++;
+    _sendingMicOpus = false;
+    _endSessionAfterTts = false;
+    _endSessionFallback?.cancel();
+    _mediaPausedByMina = false;
+    unawaited(audioService.stopAndFlushPlayer());
+    await _disconnectSocketOnly();
+    if (manual) {
+      try {
+        await MinaPlatform.mediaStop();
+      } catch (_) {}
+    }
+    wakeWordService.setEnabled(false);
+    try {
+      await audioService.stopMic();
+    } catch (_) {}
+
+    _isPowerSaving = true;
+    _emotion = MinaEmotion.sleepy;
+    _subtitle = '💤 Đang ngủ tiết kiệm pin (chạm màn hình hoặc bấm nút trước để thức dậy)';
+    notifyListeners();
+
+    try {
+      await MinaPlatform.setPowerSaveMode(true, releaseWakeLock: true);
+    } catch (_) {}
+    _addLog(
+      'POWER',
+      manual
+          ? 'Đã bật Tiết kiệm pin (tắt màn hình, Mic, KWS & ngủ servo).'
+          : 'Tự động vào chế độ Tiết kiệm pin sau $_autoPowerSaveMinutes phút không tương tác.',
+    );
+  }
+
+  /// Đánh thức Mina tức thì từ chế độ Tiết kiệm pin.
+  Future<void> exitPowerSaveMode() async {
+    if (!_isPowerSaving) return;
+    _isPowerSaving = false;
+    _addLog('POWER', 'Đang đánh thức Mina từ chế độ Tiết kiệm pin...');
+    try {
+      await MinaPlatform.setPowerSaveMode(false);
+    } catch (_) {}
+    final micOk = await audioService.startMic();
+    _addLog('POWER', 'Mina đã thức dậy (Mic 16kHz: $micOk).');
+    _enterWakeWordStandby();
+  }
+
+  /// Tắt hẳn nguồn robot UBTECH Visbot (qua ROSA /power/shutdown + fallback an toàn).
+  Future<Map<String, dynamic>> powerOffRobot() async {
+    _addLog('POWER', 'Thực hiện lệnh tắt hẳn nguồn robot Visbot...');
+    _idlePowerSaveTimer?.cancel();
+    _idlePowerSaveTimer = null;
+    _connectEpoch++;
+    _sendingMicOpus = false;
+    _endSessionAfterTts = false;
+    _endSessionFallback?.cancel();
+    _mediaPausedByMina = false;
+    wakeWordService.setEnabled(false);
+    try {
+      await audioService.stopAndFlushPlayer();
+    } catch (_) {}
+    await _disconnectSocketOnly();
+    try {
+      await audioService.stopMic();
+    } catch (_) {}
+
+    _isPowerSaving = true;
+    _emotion = MinaEmotion.sleepy;
+    _subtitle = '⏻ Đang tắt nguồn robot Visbot...';
+    notifyListeners();
+    return await MinaPlatform.robotPowerOff();
   }
 
   /// Đổi trợ lý đang hoạt động:
@@ -222,6 +353,7 @@ class MinaBrainController extends ChangeNotifier {
   }
 
   void _onPcmFrameFromMic(Uint8List pcmBytes) {
+    if (_isPowerSaving) return;
     // 1. Chế độ chờ hoặc đang phát giọng AI (barge-in): đưa âm thanh vào Sherpa-ONNX để bắt khẩu lệnh
     if (_status == MinaVoiceStatus.standbyWakeWord ||
         _status == MinaVoiceStatus.pairingRequired ||
@@ -263,8 +395,13 @@ class MinaBrainController extends ChangeNotifier {
     startVoiceConversation(wakeWordText: cleanWord);
   }
 
-  /// Chạm vào khuôn mặt: bắt đầu nói chuyện / ngắt lời giữ mạch bài học / kết thúc
+  /// Chạm vào khuôn mặt: đánh thức nếu đang ngủ, hoặc bắt đầu nói chuyện / ngắt lời / kết thúc
   Future<void> onFaceTapped() async {
+    if (_isPowerSaving) {
+      await exitPowerSaveMode();
+      return;
+    }
+    recordUserActivity();
     if (_status == MinaVoiceStatus.aiSpeaking) {
       await abortCurrentSpeechAndListen();
       return;
@@ -277,10 +414,16 @@ class MinaBrainController extends ChangeNotifier {
   }
 
   /// Ấn nút cứng phía trước trên thân robot Visbot:
+  /// - Nếu đang ngủ tiết kiệm pin: đánh thức Mina ngay lập tức.
   /// - Khi đang học / AI đang giảng dài hoặc lạc đề: dừng tiếng ngay lập tức (0ms) + xóa sạch ngữ cảnh cũ + mở mic chủ đề mới (~0.5s).
   /// - Khi đang ở chế độ chờ (Standby): đánh thức gia sư nghe ngay không cần gọi tên.
   Future<void> onFrontButtonPressed({String source = 'front_button'}) async {
-    _addLog('BUTTON', 'Ấn nút phía trước ($source) khi status=$_status');
+    _addLog('BUTTON', 'Ấn nút phía trước ($source) khi status=$_status, powerSave=$_isPowerSaving');
+    if (_isPowerSaving) {
+      await exitPowerSaveMode();
+      return;
+    }
+    recordUserActivity();
     if (isInConversation) {
       await resetTopicAndListen(reason: 'Nút cứng phía trước');
     } else {
@@ -348,6 +491,15 @@ class MinaBrainController extends ChangeNotifier {
     String? listeningSubtitle,
     int retryCount = 0,
   }) async {
+    _idlePowerSaveTimer?.cancel();
+    _idlePowerSaveTimer = null;
+    if (_isPowerSaving) {
+      _isPowerSaving = false;
+      try {
+        await MinaPlatform.setPowerSaveMode(false);
+        await audioService.startMic();
+      } catch (_) {}
+    }
     final myEpoch = ++_connectEpoch;
     _connectWatchdog?.cancel();
     _pendingPromptText = initialPromptText;
@@ -883,6 +1035,7 @@ class MinaBrainController extends ChangeNotifier {
   }
 
   void _enterWakeWordStandby() {
+    if (_isPowerSaving) return;
     _connectWatchdog?.cancel();
     _connectWatchdog = null;
     _sendingMicOpus = false;
@@ -893,6 +1046,7 @@ class MinaBrainController extends ChangeNotifier {
     }
     wakeWordService.setEnabled(true);
     _resumeMediaAfterConversation();
+    recordUserActivity();
     notifyListeners();
   }
 
@@ -931,6 +1085,7 @@ class MinaBrainController extends ChangeNotifier {
   void dispose() {
     _connectWatchdog?.cancel();
     _endSessionFallback?.cancel();
+    _idlePowerSaveTimer?.cancel();
     _micSub?.cancel();
     _disconnectSocketOnly();
     wakeWordService.dispose();

@@ -21,7 +21,10 @@ class MinaHomeScreen extends StatefulWidget {
 class _MinaHomeScreenState extends State<MinaHomeScreen> {
   late final MinaBrainController _brain;
   Timer? _mediaPoll;
+  Timer? _batteryPoll;
   Map<String, dynamic> _media = const {};
+  int _batteryLevel = -1;
+  bool _batteryCharging = false;
 
   @override
   void initState() {
@@ -36,7 +39,9 @@ class _MinaHomeScreenState extends State<MinaHomeScreen> {
       await _brain.onFrontButtonPressed(source: source);
     });
     _bootMina();
+    _refreshBattery();
     _mediaPoll = Timer.periodic(const Duration(seconds: 2), (_) => _refreshMedia());
+    _batteryPoll = Timer.periodic(const Duration(seconds: 30), (_) => _refreshBattery());
   }
 
   Future<void> _bootMina() async {
@@ -58,16 +63,102 @@ class _MinaHomeScreenState extends State<MinaHomeScreen> {
     } catch (_) {}
   }
 
+  Future<void> _refreshBattery() async {
+    try {
+      final b = await MinaPlatform.getBatteryStatus();
+      final lvl = (b['level'] as num?)?.toInt() ?? -1;
+      final chg = b['charging'] == true;
+      if (mounted && (lvl != _batteryLevel || chg != _batteryCharging)) {
+        setState(() {
+          _batteryLevel = lvl;
+          _batteryCharging = chg;
+        });
+      }
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
     _mediaPoll?.cancel();
+    _batteryPoll?.cancel();
     _brain.dispose();
     super.dispose();
   }
 
   void _openMenu() {
+    _brain.recordUserActivity();
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => LauncherMenuScreen(brain: _brain)),
+    );
+  }
+
+  void _showPowerQuickSheet() {
+    _brain.recordUserActivity();
+    _refreshBattery();
+    final autoMin = _brain.autoPowerSaveMinutes;
+    final batText = _batteryLevel >= 0
+        ? 'Pin Visbot: $_batteryLevel% (${_batteryCharging ? "Đang sạc" : "Đang dùng pin"})'
+        : 'Quản lý nguồn Visbot';
+    final autoText = autoMin > 0 ? 'Tự ngủ sau $autoMin phút rảnh' : 'Tự ngủ: Đang tắt';
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF0F172A),
+      builder: (ctx) => ListView(
+        shrinkWrap: true,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  batText,
+                  style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 2),
+                Text(autoText, style: const TextStyle(color: Colors.white54, fontSize: 10.5)),
+              ],
+            ),
+          ),
+          const Divider(color: Colors.white12, height: 8),
+          ListTile(
+            dense: true,
+            leading: const Icon(Icons.battery_saver_rounded, color: Color(0xFF14B8A6), size: 22),
+            title: const Text('Tiết kiệm pin (Ngủ sâu)', style: TextStyle(color: Colors.white, fontSize: 13)),
+            subtitle: const Text(
+              'Tắt màn, dừng Mic/KWS & ngủ servo (chạm màn hoặc bấm nút trước để thức)',
+              style: TextStyle(color: Colors.white54, fontSize: 10.5),
+            ),
+            onTap: () {
+              Navigator.of(ctx).pop();
+              _brain.enterPowerSaveMode(manual: true);
+            },
+          ),
+          ListTile(
+            dense: true,
+            leading: const Icon(Icons.bedtime_rounded, color: Color(0xFF38BDF8), size: 22),
+            title: const Text('Tắt màn hình (Giữ nhạc nền)', style: TextStyle(color: Colors.white, fontSize: 13)),
+            onTap: () {
+              Navigator.of(ctx).pop();
+              MinaPlatform.setScreenBlackout(true);
+            },
+          ),
+          ListTile(
+            dense: true,
+            leading: const Icon(Icons.power_settings_new_rounded, color: Color(0xFFEF4444), size: 22),
+            title: const Text('Tắt hẳn nguồn robot', style: TextStyle(color: Color(0xFFFCA5A5), fontSize: 13)),
+            subtitle: const Text(
+              'Ngắt nguồn hoàn toàn khi không sử dụng lâu',
+              style: TextStyle(color: Colors.white54, fontSize: 10.5),
+            ),
+            onTap: () {
+              Navigator.of(ctx).pop();
+              LauncherMenuScreen.confirmAndPowerOff(context, _brain);
+            },
+          ),
+        ],
+      ),
     );
   }
 
@@ -182,6 +273,7 @@ class _MinaHomeScreenState extends State<MinaHomeScreen> {
                         ),
                         const SizedBox(width: 4),
                       ],
+                      _batteryPill(),
                       IconButton(
                         visualDensity: VisualDensity.compact,
                         icon: const Icon(Icons.apps_rounded, color: Colors.white70, size: 26),
@@ -248,6 +340,51 @@ class _MinaHomeScreenState extends State<MinaHomeScreen> {
       case MinaVoiceStatus.initializing:
         return Colors.grey;
     }
+  }
+
+  Widget _batteryPill() {
+    final Color color;
+    final IconData icon;
+    if (_batteryCharging) {
+      color = const Color(0xFF00F5A0);
+      icon = Icons.battery_charging_full_rounded;
+    } else if (_batteryLevel >= 0 && _batteryLevel <= 20) {
+      color = const Color(0xFFEF4444);
+      icon = Icons.battery_alert_rounded;
+    } else if (_batteryLevel >= 0 && _batteryLevel < 50) {
+      color = const Color(0xFFFACC15);
+      icon = Icons.battery_3_bar_rounded;
+    } else if (_batteryLevel >= 50) {
+      color = const Color(0xFF00F5A0);
+      icon = Icons.battery_full_rounded;
+    } else {
+      color = Colors.white70;
+      icon = Icons.power_settings_new_rounded;
+    }
+    return GestureDetector(
+      onTap: _showPowerQuickSheet,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(0.08),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: color.withOpacity(0.45), width: 0.8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: color, size: 14),
+            if (_batteryLevel >= 0) ...[
+              const SizedBox(width: 2),
+              Text(
+                '$_batteryLevel%',
+                style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _chip({

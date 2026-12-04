@@ -42,6 +42,7 @@ class MinaPlatform {
   static bool _handlerInstalled = false;
   static Future<void> Function(String? say, String? assistant, bool resetTopic)? _broadcastHandler;
   static Future<void> Function(String source, bool isBackKey)? _frontButtonHandler;
+  static Future<void> Function()? _powerSaveExitedHandler;
 
   static void _ensureHandlerInstalled() {
     if (_handlerInstalled) return;
@@ -59,6 +60,8 @@ class MinaPlatform {
           args['source']?.toString() ?? 'front_button',
           args['isBackKey'] == true,
         );
+      } else if (call.method == 'onPowerSaveExited') {
+        await _powerSaveExitedHandler?.call();
       }
     });
   }
@@ -74,6 +77,11 @@ class MinaPlatform {
     Future<void> Function(String source, bool isBackKey) handler,
   ) {
     _frontButtonHandler = handler;
+    _ensureHandlerInstalled();
+  }
+
+  static void setPowerSaveExitedHandler(Future<void> Function() handler) {
+    _powerSaveExitedHandler = handler;
     _ensureHandlerInstalled();
   }
 
@@ -141,6 +149,23 @@ class MinaPlatform {
 
   static Future<void> setScreenBlackout(bool enable) =>
       _ch.invokeMethod('screenBlackout', {'enable': enable});
+
+  // ---------- Nguồn điện, Ngủ tiết kiệm pin & Pin UBTECH Visbot ----------
+  static Future<void> setPowerSaveMode(bool enable, {bool releaseWakeLock = true}) =>
+      _ch.invokeMethod('setPowerSaveMode', {
+        'enable': enable,
+        'releaseWakeLock': releaseWakeLock,
+      });
+
+  static Future<Map<String, dynamic>> robotPowerOff() async {
+    final m = await _ch.invokeMethod<Map<dynamic, dynamic>>('robotPowerOff');
+    return (m ?? const {}).cast<String, dynamic>();
+  }
+
+  static Future<Map<String, dynamic>> getBatteryStatus() async {
+    final m = await _ch.invokeMethod<Map<dynamic, dynamic>>('getBatteryStatus');
+    return (m ?? const {}).cast<String, dynamic>();
+  }
 
   static Future<void> holdAudioFocus() => _ch.invokeMethod('holdAudioFocus');
 

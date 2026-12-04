@@ -100,6 +100,66 @@ class _MinaSettingsScreenState extends State<MinaSettingsScreen> {
                     await _checkAll();
                   },
                 ),
+                Card(
+                  color: Colors.white.withOpacity(0.05),
+                  margin: const EdgeInsets.symmetric(vertical: 4),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.battery_saver_rounded, color: Color(0xFF14B8A6), size: 18),
+                            const SizedBox(width: 6),
+                            const Expanded(
+                              child: Text(
+                                'Tự động ngủ tiết kiệm pin',
+                                style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                            Text(
+                              widget.brain.autoPowerSaveMinutes == 0
+                                  ? 'Đang tắt'
+                                  : '${widget.brain.autoPowerSaveMinutes} phút',
+                              style: const TextStyle(color: Color(0xFF14B8A6), fontSize: 11),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        const Text(
+                          'Tự tắt màn hình, dừng Mic/KWS & ngủ động cơ khi không dùng (nếu đang mở nhạc sẽ chỉ tắt màn hình).',
+                          style: label,
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            for (final min in const [0, 1, 3, 5, 10])
+                              ChoiceChip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(
+                                  min == 0 ? 'Tắt' : '${min}p',
+                                  style: TextStyle(
+                                    color: widget.brain.autoPowerSaveMinutes == min
+                                        ? Colors.black
+                                        : Colors.white70,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                selected: widget.brain.autoPowerSaveMinutes == min,
+                                selectedColor: const Color(0xFF14B8A6),
+                                backgroundColor: Colors.white.withOpacity(0.08),
+                                onSelected: (_) => widget.brain.setAutoPowerSaveMinutes(min),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
                 for (final a in AssistantCatalog.all)
                   _assistantCard(a, pairing.containsKey(a.id), pairing[a.id]),
                 const Divider(color: Colors.white12),

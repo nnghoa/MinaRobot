@@ -39,6 +39,13 @@ class LauncherMenuScreen extends StatelessWidget {
         Navigator.of(context).pop();
         MinaPlatform.setScreenBlackout(true);
       }),
+      _Tile(Icons.battery_saver_rounded, 'Tiết kiệm pin', const Color(0xFF14B8A6), () {
+        Navigator.of(context).pop();
+        brain.enterPowerSaveMode(manual: true);
+      }),
+      _Tile(Icons.power_settings_new_rounded, 'Tắt nguồn', const Color(0xFFEF4444), () {
+        confirmAndPowerOff(context, brain, popParentOnConfirm: true);
+      }),
       _Tile(Icons.public_rounded, 'Trình duyệt', const Color(0xFF60A5FA),
           () => MinaPlatform.openBrowser('https://www.google.com')),
       _Tile(Icons.wifi_rounded, 'Wi-Fi', Colors.white70, MinaPlatform.openWifiSettings),
@@ -58,7 +65,7 @@ class LauncherMenuScreen extends StatelessWidget {
         child: Column(
           children: [
             SizedBox(
-              height: 34,
+              height: 36,
               child: Row(
                 children: [
                   IconButton(
@@ -67,6 +74,24 @@ class LauncherMenuScreen extends StatelessWidget {
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                   const Text('Mina Menu', style: TextStyle(color: Colors.white, fontSize: 13)),
+                  const Spacer(),
+                  _topActionPill(
+                    icon: Icons.battery_saver_rounded,
+                    label: 'Tiết kiệm pin',
+                    color: const Color(0xFF14B8A6),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      brain.enterPowerSaveMode(manual: true);
+                    },
+                  ),
+                  const SizedBox(width: 6),
+                  _topActionPill(
+                    icon: Icons.power_settings_new_rounded,
+                    label: 'Tắt nguồn',
+                    color: const Color(0xFFEF4444),
+                    onTap: () => confirmAndPowerOff(context, brain, popParentOnConfirm: true),
+                  ),
+                  const SizedBox(width: 6),
                 ],
               ),
             ),
@@ -206,6 +231,99 @@ class LauncherMenuScreen extends StatelessWidget {
         child: _HumanoidBluetoothSheet(),
       ),
     );
+  }
+
+  static Widget _topActionPill({
+    required IconData icon,
+    required String label,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: color.withOpacity(0.18),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: color.withOpacity(0.55), width: 0.9),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: color, size: 14),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Hộp thoại xác nhận trước khi tắt hẳn nguồn robot Visbot.
+  static Future<void> confirmAndPowerOff(
+    BuildContext context,
+    MinaBrainController brain, {
+    bool popParentOnConfirm = false,
+  }) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0F172A),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: Color(0xFFEF4444), width: 1),
+        ),
+        titlePadding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+        contentPadding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+        actionsPadding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+        title: const Row(
+          children: [
+            Icon(Icons.power_settings_new_rounded, color: Color(0xFFEF4444), size: 20),
+            SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'Tắt hẳn nguồn Visbot?',
+                style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+        content: const Text(
+          'Robot sẽ dừng toàn bộ mic, loa và ngắt nguồn hoàn toàn để giữ pin. Khi dùng lại, anh bấm nút nguồn trên thân robot.',
+          style: TextStyle(color: Colors.white70, fontSize: 11.5, height: 1.3),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Hủy', style: TextStyle(color: Colors.white70, fontSize: 12)),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            icon: const Icon(Icons.power_settings_new_rounded, size: 15),
+            label: const Text('Tắt nguồn ngay', style: TextStyle(fontSize: 12)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      if (popParentOnConfirm && context.mounted) {
+        Navigator.of(context).pop();
+      }
+      await brain.powerOffRobot();
+    }
   }
 
   static Widget _ctrlBtn(String label, Color color, VoidCallback onTap) {
