@@ -56,7 +56,7 @@ class MinaBridgeService : Service() {
         private const val TAG = "MinaBridgeSvc"
         private const val NOTIF_CHANNEL_ID = "mina_lily_bridge_channel"
         private const val NOTIF_ID = 1808
-        private const val CURRENT_KW_SCHEMA_VERSION = 6
+        private const val CURRENT_KW_SCHEMA_VERSION = 7
 
         const val PREFS_NAME = "mina_lily_bridge_prefs"
         const val KEY_ENABLED = "listening_enabled"
@@ -101,103 +101,150 @@ class MinaBridgeService : Service() {
         const val STATE_YIELDED = "YIELDED"
         const val STATE_ERROR = "ERROR"
 
-        // Bộ từ khóa v5: Đánh thức rảnh tay "Hi Lily / Hey Lily / Hello Lily / Lily ơi / Chào Lily" (+ Mina)
-        // + Khẩu lệnh chuyển động Offline tức thì (< 100ms): "Lily tiến lên / lùi lại / quay trái / quay phải / gật đầu / nhảy múa / dừng lại"
+        // Bộ từ khóa v7: Chỉ đánh thức rảnh tay "Hi Thỏ Khờ" / "Thỏ Khờ ơi" / "Chào Thỏ Khờ" (bỏ Hi Lily & Mina)
+        // + Khẩu lệnh chuyển động Offline tức thì (< 100ms):
+        //   "Thỏ Khờ tiến lên / lùi lại / quay trái / quay phải / gật đầu / nhảy múa / dừng lại"
         val DEFAULT_KEYWORDS_V2 = """
-HH AY1 L IH1 L IY0 @Hi_Lily
-HH AY1 L IY1 L IY0 @Hi_Lily
-HH AY1 L IY1 L IY1 @Hi_Lily
-HH AY1 L IH1 L IY1 @Hi_Lily
-HH AY1 L IY0 L IY0 @Hi_Lily
-HH AY1 L IH0 L IY0 @Hi_Lily
-HH AE1 L IH1 L IY0 @Hi_Lily
-HH AY0 L IH1 L IY0 @Hi_Lily
-HH AY0 L IY1 L IY0 @Hi_Lily
-h āi l ī l ī @Hi_Lily
-h ài l ī l ī @Hi_Lily
-h ái l ī l ī @Hi_Lily
-h āi l í l ī @Hi_Lily
-h āi l ī l í @Hi_Lily
-h āi l í l í @Hi_Lily
-h āi l ì l ì @Hi_Lily
-h āi l ī l i @Hi_Lily
-h āi l í l i @Hi_Lily
-h ài l í l i @Hi_Lily
-HH EY1 L IH1 L IY0 @Hey_Lily
-HH EY1 L IY1 L IY0 @Hey_Lily
-HH EY1 L IY1 L IY1 @Hey_Lily
-h ēi l ī l ī @Hey_Lily
-h ēi l í l í @Hey_Lily
-h ēi l ī l i @Hey_Lily
-HH AH0 L OW1 L IH1 L IY0 @Hello_Lily
-HH EH0 L OW1 L IH1 L IY0 @Hello_Lily
-HH AH0 L OW1 L IY1 L IY0 @Hello_Lily
-HH EH0 L OW1 L IY1 L IY0 @Hello_Lily
-h ā l ōu l ī l ī @Hello_Lily
-h ēi l ōu l ī l ī @Hello_Lily
-l ī l ī ēi @Lily_ơi
-l í l i āi @Lily_ơi
-l ī l i ēi @Lily_ơi
-l í l í ēi @Lily_ơi
-L IH1 L IY0 ER1 @Lily_ơi
-L IY1 L IY0 ER1 @Lily_ơi
-L IH1 L IY0 OY1 @Lily_ơi
-L IY1 L IY0 OY1 @Lily_ơi
-ch áo l ī l ī @Chào_Lily
-ch ào l ī l ī @Chào_Lily
-ch áo l í l i @Chào_Lily
-CH AW1 L IH1 L IY0 @Chào_Lily
-CH AW1 L IY1 L IY0 @Chào_Lily
-x īn ch áo l ī l ī @Xin_chào_Lily
-x īn ch ào l ī l ī @Xin_chào_Lily
-S IH1 N CH AW1 L IH1 L IY0 @Xin_chào_Lily
-S IH1 N CH AW1 L IY1 L IY0 @Xin_chào_Lily
-l ī l ī t iàn l ēn @Motor_Forward
-l ī l ī d iàn l ēn @Motor_Forward
-L IH1 L IY0 T IY1 N L EH1 N @Motor_Forward
-L IY1 L IY0 T IY1 N L EH1 N @Motor_Forward
-l ī l ī l uì l ài @Motor_Backward
-L IH1 L IY0 L UW1 Y L AY1 @Motor_Backward
-L IY1 L IY0 L UW1 Y L AY1 @Motor_Backward
-l ī l ī g uāi zh ái @Motor_Left
-l ī l ī k uāi ch ái @Motor_Left
-L IH1 L IY0 K W AY1 CH AY1 @Motor_Left
-l ī l ī g uāi f ǎi @Motor_Right
-l ī l ī k uāi f ái @Motor_Right
-L IH1 L IY0 K W AY1 F AY1 @Motor_Right
-l ī l ī g è d òu @Motor_Nod
-L IH1 L IY0 G AH1 T D AW1 @Motor_Nod
-L IY1 L IY0 G AH1 T D AW1 @Motor_Nod
-l ī l ī n iǎ d ī @Motor_Dance
-l ī l ī n iá m uá @Motor_Dance
-L IH1 L IY0 N AY1 D IY1 @Motor_Dance
-L IH1 L IY0 D AE1 N S @Motor_Dance
-l ī l ī y íng l ài @Lily_dừng_lại
-l ī l ī r éng l ài @Lily_dừng_lại
-L IH1 L IY0 Z IH1 NG L AY1 @Lily_dừng_lại
-L IH1 L IY0 Y IH1 NG L AY1 @Lily_dừng_lại
-HH AH0 L OW1 M IY1 N AA0 @Hello_Mina
-HH EH0 L OW1 M IY1 N AA0 @Hello_Mina
-HH AH0 L OW1 M IY1 N AH0 @Hello_Mina
-HH EH0 L OW1 M IY1 N AH0 @Hello_Mina
-h ā l ōu m ī n ā @Hello_Mina
-h ēi l ōu m ī n ā @Hello_Mina
-HH AY1 M IY1 N AA0 @Hi_Mina
-HH AY1 M IY1 N AH0 @Hi_Mina
-h āi m ī n ā @Hi_Mina
-ch áo m ī n ā @Chào_Mina
-CH AW1 M IY1 N AA0 @Chào_Mina
-HH EY1 M IY1 N AA0 @Hey_Mina
-h ēi m ī n ā @Hey_Mina
-m ī n ā ēi @Mina_ơi
-M IY1 N AA0 ER1 @Mina_ơi
-m ī n ā t iàn l ēn @Motor_Forward
-m ī n ā l uì l ài @Motor_Backward
-m ī n ā g uāi zh ái @Motor_Left
-m ī n ā g uāi f ǎi @Motor_Right
-m ī n ā g è d òu @Motor_Nod
-m ī n ā n iá m uá @Motor_Dance
-m ī n ā y íng l ài @Mina_dừng_lại
+HH AY1 T AO1 K ER1 @Hi_Thỏ_Khờ
+HH AY1 T AO1 HH ER1 @Hi_Thỏ_Khờ
+HH AY1 T AA1 K ER1 @Hi_Thỏ_Khờ
+HH AY1 T AA1 HH ER1 @Hi_Thỏ_Khờ
+HH AY1 T OW1 K ER1 @Hi_Thỏ_Khờ
+HH AY1 T OW1 HH ER1 @Hi_Thỏ_Khờ
+HH AY1 TH AO1 K ER1 @Hi_Thỏ_Khờ
+HH AY1 TH AO1 HH ER1 @Hi_Thỏ_Khờ
+HH AY1 T AO1 K AH1 @Hi_Thỏ_Khờ
+HH AY1 T AA1 K AH1 @Hi_Thỏ_Khờ
+HH AY0 T AO1 K ER1 @Hi_Thỏ_Khờ
+HH AY0 T AO1 HH ER1 @Hi_Thỏ_Khờ
+HH AY0 T AA1 K ER1 @Hi_Thỏ_Khờ
+HH AY1 T AO1 K ER0 @Hi_Thỏ_Khờ
+HH AY1 T AO1 HH ER0 @Hi_Thỏ_Khờ
+h āi t uǒ h é @Hi_Thỏ_Khờ
+h āi t uǒ h è @Hi_Thỏ_Khờ
+h āi t uǒ h ě @Hi_Thỏ_Khờ
+h āi t uǒ h ē @Hi_Thỏ_Khờ
+h āi t uǒ k é @Hi_Thỏ_Khờ
+h āi t uǒ k è @Hi_Thỏ_Khờ
+h āi t uǒ k ě @Hi_Thỏ_Khờ
+h āi t uǒ k ē @Hi_Thỏ_Khờ
+h ái t uǒ h é @Hi_Thỏ_Khờ
+h ài t uǒ h é @Hi_Thỏ_Khờ
+h ái t uǒ k é @Hi_Thỏ_Khờ
+h ài t uǒ k é @Hi_Thỏ_Khờ
+h āi t uó h é @Hi_Thỏ_Khờ
+h āi t uò h è @Hi_Thỏ_Khờ
+h āi t uō h ē @Hi_Thỏ_Khờ
+h āi t uó k é @Hi_Thỏ_Khờ
+h āi t uò k è @Hi_Thỏ_Khờ
+h āi t ǎo h é @Hi_Thỏ_Khờ
+h āi t ǎo h è @Hi_Thỏ_Khờ
+h āi t ǎo k é @Hi_Thỏ_Khờ
+h āi t ǎo k è @Hi_Thỏ_Khờ
+h āi t áo h é @Hi_Thỏ_Khờ
+h āi t áo k é @Hi_Thỏ_Khờ
+h āi t ǒu h é @Hi_Thỏ_Khờ
+h āi t ǒu k é @Hi_Thỏ_Khờ
+h āi t òu h è @Hi_Thỏ_Khờ
+h āi t òu k è @Hi_Thỏ_Khờ
+t uǒ h é ēi @Thỏ_Khờ_ơi
+t uǒ h è ēi @Thỏ_Khờ_ơi
+t uǒ h é éi @Thỏ_Khờ_ơi
+t uǒ h é āi @Thỏ_Khờ_ơi
+t uǒ k é ēi @Thỏ_Khờ_ơi
+t uǒ k è ēi @Thỏ_Khờ_ơi
+t uǒ k é éi @Thỏ_Khờ_ơi
+t uǒ k é āi @Thỏ_Khờ_ơi
+t ǎo h é ēi @Thỏ_Khờ_ơi
+t ǎo h è ēi @Thỏ_Khờ_ơi
+t ǎo k é ēi @Thỏ_Khờ_ơi
+t ǎo k è ēi @Thỏ_Khờ_ơi
+t uó h é ēi @Thỏ_Khờ_ơi
+t uó k é ēi @Thỏ_Khờ_ơi
+t ǒu h é ēi @Thỏ_Khờ_ơi
+t ǒu k é ēi @Thỏ_Khờ_ơi
+T AO1 K ER1 ER1 @Thỏ_Khờ_ơi
+T AO1 HH ER1 ER1 @Thỏ_Khờ_ơi
+T AO1 K ER1 OY1 @Thỏ_Khờ_ơi
+T AO1 HH ER1 OY1 @Thỏ_Khờ_ơi
+T AO1 K ER1 EY1 @Thỏ_Khờ_ơi
+T AA1 K ER1 ER1 @Thỏ_Khờ_ơi
+T AA1 HH ER1 ER1 @Thỏ_Khờ_ơi
+TH AO1 K ER1 ER1 @Thỏ_Khờ_ơi
+ch áo t uǒ h é @Chào_Thỏ_Khờ
+ch áo t uǒ h è @Chào_Thỏ_Khờ
+ch áo t uǒ k é @Chào_Thỏ_Khờ
+ch áo t uǒ k è @Chào_Thỏ_Khờ
+ch ào t uǒ h é @Chào_Thỏ_Khờ
+ch ào t uǒ k é @Chào_Thỏ_Khờ
+ch áo t ǎo h é @Chào_Thỏ_Khờ
+ch áo t ǎo k é @Chào_Thỏ_Khờ
+ch ào t ǎo h é @Chào_Thỏ_Khờ
+ch ào t ǎo k é @Chào_Thỏ_Khờ
+ch áo t ǒu h é @Chào_Thỏ_Khờ
+ch áo t ǒu k é @Chào_Thỏ_Khờ
+CH AW1 T AO1 K ER1 @Chào_Thỏ_Khờ
+CH AW1 T AO1 HH ER1 @Chào_Thỏ_Khờ
+CH AW1 T AA1 K ER1 @Chào_Thỏ_Khờ
+CH AW1 T AA1 HH ER1 @Chào_Thỏ_Khờ
+CH AW1 TH AO1 K ER1 @Chào_Thỏ_Khờ
+t uǒ h é t iàn l ēn @Motor_Forward
+t uǒ k é t iàn l ēn @Motor_Forward
+t uǒ h è t iàn l ēn @Motor_Forward
+t uǒ k è t iàn l ēn @Motor_Forward
+t ǎo h é t iàn l ēn @Motor_Forward
+t ǎo k é t iàn l ēn @Motor_Forward
+T AO1 K ER1 T IY1 N L EH1 N @Motor_Forward
+T AO1 HH ER1 T IY1 N L EH1 N @Motor_Forward
+t uǒ h é l uì l ài @Motor_Backward
+t uǒ k é l uì l ài @Motor_Backward
+t uǒ h è l uì l ài @Motor_Backward
+t uǒ k è l uì l ài @Motor_Backward
+t ǎo h é l uì l ài @Motor_Backward
+t ǎo k é l uì l ài @Motor_Backward
+T AO1 K ER1 L UW1 Y L AY1 @Motor_Backward
+T AO1 HH ER1 L UW1 Y L AY1 @Motor_Backward
+t uǒ h é g uāi zh ái @Motor_Left
+t uǒ k é g uāi zh ái @Motor_Left
+t uǒ h é k uāi ch ái @Motor_Left
+t uǒ k é k uāi ch ái @Motor_Left
+t ǎo h é g uāi zh ái @Motor_Left
+t ǎo k é k uāi ch ái @Motor_Left
+T AO1 K ER1 K W AY1 CH AY1 @Motor_Left
+T AO1 HH ER1 K W AY1 CH AY1 @Motor_Left
+t uǒ h é g uāi f ǎi @Motor_Right
+t uǒ k é g uāi f ǎi @Motor_Right
+t uǒ h é k uāi f ái @Motor_Right
+t uǒ k é k uāi f ái @Motor_Right
+t ǎo h é g uāi f ǎi @Motor_Right
+t ǎo k é k uāi f ái @Motor_Right
+T AO1 K ER1 K W AY1 F AY1 @Motor_Right
+T AO1 HH ER1 K W AY1 F AY1 @Motor_Right
+t uǒ h é g è d òu @Motor_Nod
+t uǒ k é g è d òu @Motor_Nod
+t uǒ h è g è d òu @Motor_Nod
+t uǒ k è g è d òu @Motor_Nod
+t ǎo h é g è d òu @Motor_Nod
+t ǎo k é g è d òu @Motor_Nod
+T AO1 K ER1 G AH1 T D AW1 @Motor_Nod
+T AO1 HH ER1 G AH1 T D AW1 @Motor_Nod
+t uǒ h é n iá m uá @Motor_Dance
+t uǒ k é n iá m uá @Motor_Dance
+t uǒ h è n iǎ m uá @Motor_Dance
+t uǒ k è n iǎ m uá @Motor_Dance
+t ǎo h é n iá m uá @Motor_Dance
+t ǎo k é n iá m uá @Motor_Dance
+T AO1 K ER1 N AY1 M UW1 AA0 @Motor_Dance
+T AO1 HH ER1 N AY1 M UW1 AA0 @Motor_Dance
+T AO1 K ER1 D AE1 N S @Motor_Dance
+t uǒ h é y íng l ài @Thỏ_Khờ_dừng_lại
+t uǒ k é y íng l ài @Thỏ_Khờ_dừng_lại
+t uǒ h è r éng l ài @Thỏ_Khờ_dừng_lại
+t uǒ k è r éng l ài @Thỏ_Khờ_dừng_lại
+t ǎo h é y íng l ài @Thỏ_Khờ_dừng_lại
+t ǎo k é r éng l ài @Thỏ_Khờ_dừng_lại
+T AO1 K ER1 Z IH1 NG L AY1 @Thỏ_Khờ_dừng_lại
+T AO1 HH ER1 Y IH1 NG L AY1 @Thỏ_Khờ_dừng_lại
 """.trimIndent() + "\n"
 
         @Volatile
@@ -214,6 +261,14 @@ m ī n ā y íng l ài @Mina_dừng_lại
 
         @Volatile
         var lastPeakLevel: Int = 0
+            private set
+
+        @Volatile
+        var lastNoiseFloor: Int = 0
+            private set
+
+        @Volatile
+        var isAudioGateOpen: Boolean = false
             private set
 
         @Volatile
@@ -1317,14 +1372,15 @@ m ī n ā y íng l ài @Mina_dừng_lại
             return
         }
 
-        // Hàng đợi mẫu PCM giữa MicReaderThread và KwsDecodeThread (tối đa 6400 mẫu = 400ms)
+        // Hàng đợi mẫu PCM giữa MicReaderThread và KwsDecodeThread (tối đa 9600 mẫu = 600ms, đủ chứa 300ms pre-roll + frame mới)
         val queueLock = Object()
         activeQueueLock = queueLock
-        val maxQueueSamples = 6400
+        val maxQueueSamples = 9600
         val sampleQueue = ShortArray(maxQueueSamples)
         var queueLen = 0
         val micThreadActive = AtomicBoolean(false)
         val micSilencedBySystem = AtomicBoolean(false)
+        val resetKwsOnIdle = AtomicBoolean(false)
         var micReaderThread: Thread? = null
 
         var audioRecord: AudioRecord? = null
@@ -1347,6 +1403,7 @@ m ī n ā y íng l ài @Mina_dừng_lại
             aec = null
             ns = null
             lastPeakLevel = 0
+            isAudioGateOpen = false
         }
 
         fun startActiveCapture(): Boolean {
@@ -1375,6 +1432,33 @@ m ī n ā y íng l ài @Mina_dừng_lại
                 var hpfPrevX = 0f
                 var hpfPrevY = 0f
                 var hpfInitialized = false
+                // Cổng ngủ thích ứng theo nền ồn phòng (Adaptive Noise-Floor Gate) + Bộ đệm 300ms pre-roll
+                // Giúp phòng yên tĩnh hạ CPU giải mã ONNX xuống ~1-2% mà vẫn giữ trọn âm tiết đầu ("Hi" / "Thỏ").
+                var noiseFloor = 0f
+                var gateOpen = true
+                isAudioGateOpen = true
+                val preRollSlots = 5 // 5 * 60ms = 300ms
+                val preRollBuf = Array(preRollSlots) { ShortArray(960) }
+                val preRollLens = IntArray(preRollSlots)
+                var preRollWriteIdx = 0
+                var preRollCount = 0
+
+                fun enqueuePcmLocked(src: ShortArray, len: Int) {
+                    if (len <= 0) return
+                    val copyLen = len.coerceAtMost(maxQueueSamples)
+                    val srcOffset = len - copyLen
+                    if (queueLen + copyLen > maxQueueSamples) {
+                        val drop = (queueLen + copyLen) - maxQueueSamples
+                        if (drop < queueLen) {
+                            System.arraycopy(sampleQueue, drop, sampleQueue, 0, queueLen - drop)
+                            queueLen -= drop
+                        } else {
+                            queueLen = 0
+                        }
+                    }
+                    System.arraycopy(src, srcOffset, sampleQueue, queueLen, copyLen)
+                    queueLen += copyLen
+                }
 
                 while (micThreadActive.get() && workerRunning.get()) {
                     val nRead = try {
@@ -1424,6 +1508,7 @@ m ī n ā y íng l ài @Mina_dừng_lại
                         hpfInitialized = true
                     }
                     var boostedMax = 0
+                    var sumAbs = 0L
                     for (i in 0 until monoCount) {
                         val xf = monoFrame[i].toFloat()
                         val yf = (xf - hpfPrevX) + 0.995f * hpfPrevY
@@ -1433,14 +1518,62 @@ m ī n ā y íng l ài @Mina_dừng_lại
                         val clamped = boosted.coerceIn(-32768, 32767)
                         monoFrame[i] = clamped.toShort()
                         val absV = kotlin.math.abs(clamped)
+                        sumAbs += absV
                         if (absV > boostedMax) boostedMax = absV
                     }
                     lastPeakLevel = boostedMax
 
-                    if (boostedMax < 160) {
+                    val meanAbs = sumAbs.toFloat() / monoCount.coerceAtLeast(1)
+                    if (noiseFloor <= 0f) {
+                        noiseFloor = meanAbs.coerceIn(20f, 1500f)
+                    } else if (meanAbs <= noiseFloor * 1.45f + 25f) {
+                        noiseFloor = (noiseFloor * 0.92f + meanAbs * 0.08f).coerceIn(20f, 1800f)
+                    } else if (!gateOpen) {
+                        noiseFloor = (noiseFloor * 0.996f + meanAbs * 0.004f).coerceIn(20f, 1800f)
+                    }
+                    lastNoiseFloor = noiseFloor.toInt()
+
+                    val openThresh = (noiseFloor * 1.55f + 45f).coerceAtLeast(90f)
+                    val keepThresh = (noiseFloor * 1.30f + 30f).coerceAtLeast(70f)
+                    val speechNow = if (gateOpen) {
+                        (meanAbs > keepThresh) || (boostedMax > noiseFloor * 4.5f + 350f)
+                    } else {
+                        (meanAbs > openThresh) || (boostedMax > noiseFloor * 5.2f + 450f)
+                    }
+
+                    if (!gateOpen) {
+                        if (!speechNow) {
+                            System.arraycopy(monoFrame, 0, preRollBuf[preRollWriteIdx], 0, monoCount)
+                            preRollLens[preRollWriteIdx] = monoCount
+                            preRollWriteIdx = (preRollWriteIdx + 1) % preRollSlots
+                            if (preRollCount < preRollSlots) preRollCount++
+                            continue
+                        }
+                        // Có giọng nói vượt nền ồn -> mở cổng & đẩy toàn bộ 300ms pre-roll + frame hiện tại vào ONNX
+                        gateOpen = true
+                        isAudioGateOpen = true
+                        silentFrames = 0
+                        synchronized(queueLock) {
+                            val startIdx = (preRollWriteIdx - preRollCount + preRollSlots) % preRollSlots
+                            for (k in 0 until preRollCount) {
+                                val slot = (startIdx + k) % preRollSlots
+                                enqueuePcmLocked(preRollBuf[slot], preRollLens[slot])
+                            }
+                            preRollCount = 0
+                            enqueuePcmLocked(monoFrame, monoCount)
+                            queueLock.notifyAll()
+                        }
+                        continue
+                    }
+
+                    if (!speechNow) {
                         silentFrames++
-                        if (silentFrames > 28) {
-                            // Im lặng > 1.7s -> nghỉ đẩy vào ONNX để CPU = 0%
+                        if (silentFrames > 25) {
+                            // Im lặng > 1.5s so với nền phòng -> đóng cổng để CPU ONNX nghỉ về ~1-2%
+                            gateOpen = false
+                            isAudioGateOpen = false
+                            preRollCount = 0
+                            resetKwsOnIdle.set(true)
                             continue
                         }
                     } else {
@@ -1448,13 +1581,7 @@ m ī n ā y íng l ài @Mina_dừng_lại
                     }
 
                     synchronized(queueLock) {
-                        if (queueLen + monoCount > maxQueueSamples) {
-                            val drop = (queueLen + monoCount) - maxQueueSamples
-                            System.arraycopy(sampleQueue, drop, sampleQueue, 0, queueLen - drop)
-                            queueLen -= drop
-                        }
-                        System.arraycopy(monoFrame, 0, sampleQueue, queueLen, monoCount)
-                        queueLen += monoCount
+                        enqueuePcmLocked(monoFrame, monoCount)
                         queueLock.notifyAll()
                     }
                 }
@@ -1544,7 +1671,7 @@ m ī n ā y íng l ài @Mina_dừng_lại
                             seenExternalRecorderDuringYield = false
                             externalSilentSinceMs = 0L
                             MinaKwsNative.nativeReset(kwsHandle)
-                            Log.i(TAG, "Lily finished session -> Re-acquiring mic for Hi Lily KWS")
+                            Log.i(TAG, "Lily finished session -> Re-acquiring mic for Hi Tho Kho KWS")
                             continue
                         }
                     }
@@ -1568,7 +1695,7 @@ m ī n ā y íng l ài @Mina_dừng_lại
                         continue
                     }
                     MinaKwsNative.nativeReset(kwsHandle)
-                    updateState(STATE_LISTENING, "Đang nghe: \"Hi Lily\", \"Hey Lily\", \"Lily ơi\"")
+                    updateState(STATE_LISTENING, "Đang nghe: \"Hi Thỏ Khờ\", \"Thỏ Khờ ơi\", \"Chào Thỏ Khờ\"")
                 }
 
                 if (micSilencedBySystem.getAndSet(false)) {
@@ -1596,6 +1723,9 @@ m ī n ā y íng l ài @Mina_dừng_lại
                 }
 
                 // 6. Chờ lấy lô mẫu âm thanh từ hàng đợi mà không giữ khóa khi giải mã ONNX
+                if (resetKwsOnIdle.getAndSet(false)) {
+                    MinaKwsNative.nativeReset(kwsHandle)
+                }
                 var chunk: ShortArray? = null
                 synchronized(queueLock) {
                     if (queueLen == 0 && workerRunning.get() && !manualWakeRequested.get() && !touchYieldRequested.get() && !reloadRequested.get()) {

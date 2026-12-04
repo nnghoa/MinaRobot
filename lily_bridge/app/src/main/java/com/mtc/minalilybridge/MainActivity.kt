@@ -529,7 +529,7 @@ class MainActivity : Activity() {
         root.addView(cbAutoBoot)
 
         cbEnableKws = CheckBox(this).apply {
-            text = "Bật gọi rảnh tay \"Hi Lily / Lily ơi\" & khẩu lệnh chuyển động"
+            text = "Bật gọi rảnh tay \"Hi Thỏ Khờ / Thỏ Khờ ơi\" & lệnh di chuyển"
             textSize = 10f
             setTextColor(Color.parseColor("#00F5A0"))
             isChecked = prefs.getBoolean(MinaBridgeService.KEY_ENABLED, true)
@@ -552,7 +552,7 @@ class MainActivity : Activity() {
 
         // 6. Chân trang địa chỉ MCP gắn vào Lily
         val tvMcpInfo = TextView(this).apply {
-            text = "Link MCP (Truy vấn) gắn vào Lily v1.2.2:\n" +
+            text = "Link MCP (Truy vấn) gắn vào Lily v1.2.4:\n" +
                 "• 18 Gia sư: http://127.0.0.1:${MinaLocalMcpServer.PORT}/tutor\n" +
                 "• Kho Nhạc Nền: http://127.0.0.1:${MinaLocalMcpServer.PORT}/music\n" +
                 "• Nguồn & Pin: http://127.0.0.1:${MinaLocalMcpServer.PORT}/power\n" +
@@ -573,13 +573,13 @@ class MainActivity : Activity() {
         val kwsOn = prefs.getBoolean(MinaBridgeService.KEY_ENABLED, true)
 
         tvActiveTutor.text = "Đang chọn: ${active.name}"
-        tvActiveSubtitle.text = "${active.subtitle} • ${if (kwsOn) "Đang bật gọi \"Hi Lily / Lily ơi\"" else "Đang tắt gọi rảnh tay"}"
+        tvActiveSubtitle.text = "${active.subtitle} • ${if (kwsOn) "Đang bật gọi \"Hi Thỏ Khờ / Thỏ Khờ ơi\"" else "Đang tắt gọi rảnh tay"}"
 
         if (!kwsOn) {
             tvStateBadge.text = "● CHẾ ĐỘ THỦ CÔNG • MCP 18 GIA SƯ & ROBOT ONLINE"
             tvStateBadge.background = roundedBg(Color.parseColor("#15803D"), radiusDp = 6)
         } else if (MinaBridgeService.currentState == MinaBridgeService.STATE_LISTENING) {
-            tvStateBadge.text = "● ĐANG NGHE \"HI LILY\" / \"LILY ƠI\" • SẴN SÀNG"
+            tvStateBadge.text = "● ĐANG NGHE \"HI THỎ KHỜ\" / \"THỎ KHỜ ƠI\" • SẴN SÀNG"
             tvStateBadge.background = roundedBg(Color.parseColor("#15803D"), radiusDp = 6)
         } else {
             tvStateBadge.text = "⇄ ĐANG NHƯỜNG MIC CHO LILY VIP ĐÀM THOẠI"

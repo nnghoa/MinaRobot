@@ -236,7 +236,7 @@ class MinaLocalMcpServer(
                         val info = JSONObject()
                             .put("status", "ok")
                             .put("service", "MinaLilyBridge")
-                            .put("version", "1.2.3")
+                            .put("version", "1.2.4")
                             .put("mcpEndpoint", "http://127.0.0.1:$PORT/mcp")
                             .put("tutorEndpoint", "http://127.0.0.1:$PORT/tutor")
                             .put("musicEndpoint", "http://127.0.0.1:$PORT/music")
@@ -252,6 +252,8 @@ class MinaLocalMcpServer(
                             .put("kwsScore", prefs.getFloat(MinaBridgeService.KEY_SCORE, 2.4f).toDouble())
                             .put("kwsThreshold", prefs.getFloat(MinaBridgeService.KEY_THRESHOLD, 0.09f).toDouble())
                             .put("lastPeak", MinaBridgeService.lastPeakLevel)
+                            .put("noiseFloor", MinaBridgeService.lastNoiseFloor)
+                            .put("gateOpen", MinaBridgeService.isAudioGateOpen)
                             .put("lastTrigger", MinaBridgeService.lastTriggerInfo)
                             .put("lastHttpRequest", lastHttpRequest)
                             .put("radioPlaying", currentRadioTitle)
@@ -485,7 +487,7 @@ class MinaLocalMcpServer(
                                 "serverInfo",
                                 JSONObject()
                                     .put("name", "MinaLilyBridge")
-                                    .put("version", "1.2.0")
+                                    .put("version", "1.2.4")
                             )
                     )
             }
