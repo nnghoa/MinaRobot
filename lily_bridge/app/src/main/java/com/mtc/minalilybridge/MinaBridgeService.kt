@@ -1078,31 +1078,36 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
     }
 
     private fun readLilyTrafficBytes(): Pair<Long, Long>? {
-        val uid = resolveLilyUid()
-        if (uid <= 0) return null
-        val rx = try { TrafficStats.getUidRxBytes(uid) } catch (_: Throwable) { -1L }
-        val tx = try { TrafficStats.getUidTxBytes(uid) } catch (_: Throwable) { -1L }
-        if (rx >= 0L && tx >= 0L) {
-            return Pair(rx, tx)
-        }
-        val f = File("/proc/net/xt_qtaguid/stats")
-        if (!f.canRead()) return null
-        val uidStr = uid.toString()
-        var sumRx = 0L
-        var sumTx = 0L
-        var matched = false
-        try {
-            f.forEachLine { rawLine ->
-                val cols = rawLine.trim().split(Regex("\\s+"))
-                if (cols.size < 8) return@forEachLine
-                if (cols[2] != "0x0" || cols[3] != uidStr) return@forEachLine
-                sumRx += cols[5].toLongOrNull() ?: 0L
-                sumTx += cols[7].toLongOrNull() ?: 0L
-                matched = true
+        // 1. Ưu tiên đọc /proc/net/dev (wlan0) — world-readable 100% trên Android 8.1
+        //    (TrafficStats.getUidTxBytes(otherUid) trả về 0 trên Android 8.1 với targetSdk 33!).
+        val devFile = File("/proc/net/dev")
+        if (devFile.canRead()) {
+            try {
+                var rx = -1L
+                var tx = -1L
+                devFile.forEachLine { rawLine ->
+                    val trimmed = rawLine.trim()
+                    if (trimmed.startsWith("wlan0:")) {
+                        val vals = trimmed.substringAfter(":").trim().split(Regex("\\s+"))
+                        if (vals.size >= 9) {
+                            rx = vals[0].toLongOrNull() ?: -1L
+                            tx = vals[8].toLongOrNull() ?: -1L
+                        }
+                    }
+                }
+                if (rx >= 0L && tx >= 0L) {
+                    return Pair(rx, tx)
+                }
+            } catch (_: Throwable) {
             }
-        } catch (_: Throwable) {
         }
-        return if (matched) Pair(sumRx, sumTx) else null
+        // 2. Fallback: TrafficStats toàn hệ thống (không bị giới hạn theo UID)
+        val totRx = try { TrafficStats.getTotalRxBytes() } catch (_: Throwable) { -1L }
+        val totTx = try { TrafficStats.getTotalTxBytes() } catch (_: Throwable) { -1L }
+        if (totRx > 0L || totTx > 0L) {
+            return Pair(totRx.coerceAtLeast(0L), totTx.coerceAtLeast(0L))
+        }
+        return null
     }
 
     private fun startWorkerIfNeeded() {
@@ -2231,7 +2236,7 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                                     }
                                 }
 
-                                val receivingTtsAudio = rxDelta >= 1_500L
+                                val receivingTtsAudio = !ownMusicPlaying && rxDelta >= 1_500L
                                 if (!inStartupOrReviveGrace && (lilySpeakingTts || receivingTtsAudio)) {
                                     ttsEndedAtMs = 0L
                                     postTtsTxBaseline = -1L
