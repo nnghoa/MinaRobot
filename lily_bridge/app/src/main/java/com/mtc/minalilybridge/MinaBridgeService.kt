@@ -639,7 +639,10 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
             val v = View(applicationContext).apply {
                 setBackgroundColor(Color.TRANSPARENT)
                 setOnTouchListener { _, event ->
-                    if (event.actionMasked == MotionEvent.ACTION_OUTSIDE && !MainActivity.isInForeground) {
+                    if (event.actionMasked == MotionEvent.ACTION_OUTSIDE &&
+                        !MainActivity.isInForeground &&
+                        !LilyHomeActivity.isSleepFaceActive
+                    ) {
                         if (workerRunning.get() && currentState == STATE_LISTENING) {
                             touchYieldRequested.set(true)
                             activeQueueLock?.let { lk -> synchronized(lk) { lk.notifyAll() } }
@@ -1739,7 +1742,7 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                     yielded = true
                     seenExternalRecorderDuringYield = false
                     externalSilentSinceMs = 0L
-                    yieldGraceUntilMs = System.currentTimeMillis() + 9500L
+                    yieldGraceUntilMs = System.currentTimeMillis() + 12_000L
                     triggerLilyConversation("Gọi nhanh")
                     updateState(STATE_YIELDED, "Đang nhường Mic cho Lily VIP đàm thoại...")
                     continue
@@ -1800,24 +1803,27 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                                 if (isDeadNoSocket || isWedgedWifi) {
                                     if (stalledWsSinceMs == 0L) {
                                         stalledWsSinceMs = now
-                                    } else if (now - stalledWsSinceMs >= 12_000L && now - lastWsRecoveryMs >= 45_000L) {
+                                    } else if (now - stalledWsSinceMs >= 10_000L && now - lastWsRecoveryMs >= 25_000L) {
                                         lastWsRecoveryMs = now
                                         stalledWsSinceMs = 0L
                                         val qKb = ws.maxTxQueueBytes / 1024L
                                         Log.w(
                                             TAG,
-                                            "Detected stuck Lily WebSocket (state=$lilyWsState, txQueue=${qKb}KB, rto=${ws.maxRto}) -> stopping stuck listening session!"
+                                            "Detected ended/stuck Lily WebSocket (state=$lilyWsState, txQueue=${qKb}KB, rto=${ws.maxRto}) -> entering Thỏ Khờ Sleep Mode!"
                                         )
-                                        MinaPowerAccessibilityService.stopStuckLilyListening()
                                         if (isWedgedWifi) {
-                                            val warnMsg = "⚠️ Wi-Fi rớt gói lớn (${qKb}KB tắc nghẽn) -> đã ngắt phiên treo của Lily!"
+                                            val warnMsg = "⚠️ Wi-Fi rớt gói lớn (${qKb}KB tắc nghẽn) -> chuyển về Thỏ Khờ chờ gọi lại!"
                                             mainHandler.post {
                                                 Toast.makeText(applicationContext, warnMsg, Toast.LENGTH_LONG).show()
                                             }
                                             updateState(STATE_YIELDED, warnMsg)
                                         } else {
-                                            updateState(STATE_YIELDED, "Phiên Lily đã kết thúc -> giải phóng Mic cho Thỏ Khờ...")
+                                            updateState(STATE_YIELDED, "Phiên Lily kết thúc -> chuyển sang gương mặt ngủ Thỏ Khờ...")
                                         }
+                                        MinaPowerAccessibilityService.enterThoKhoSleepMode(
+                                            applicationContext,
+                                            "WS $lilyWsState"
+                                        )
                                     }
                                 } else {
                                     stalledWsSinceMs = 0L
@@ -1839,12 +1845,15 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                         if (!lilySpeakingTts && MinaPowerAccessibilityService.isLilyDisconnectedOrSleeping()) {
                             if (zombieMicSinceMs == 0L) {
                                 zombieMicSinceMs = now
-                            } else if (now - zombieMicSinceMs >= 8000L) {
-                                Log.w(TAG, "Detected Lily v3.1.2 zombie AudioRecord (>8s while disconnected/sleeping) -> recycling Lily!")
+                            } else if (now - zombieMicSinceMs >= 6_000L) {
+                                Log.i(TAG, "Lily idle/sleeping while holding AudioRecord (>6s) -> entering Thỏ Khờ Sleep Mode (frees Mic & AudioTracks cleanly!)")
                                 zombieMicSinceMs = 0L
                                 completedLilySessions = 0
-                                MinaPowerAccessibilityService.healLilyZombieMic(applicationContext)
-                                updateState(STATE_YIELDED, "Tự làm mới Lily VIP để giải phóng Mic...")
+                                MinaPowerAccessibilityService.enterThoKhoSleepMode(
+                                    applicationContext,
+                                    "Lily sleeping with AudioRecord"
+                                )
+                                updateState(STATE_YIELDED, "Đưa Thỏ Khờ về gương mặt ngủ để nghe 'Hi Thỏ Khờ'...")
                             }
                         } else {
                             zombieMicSinceMs = 0L
@@ -1860,36 +1869,20 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                         updateState(STATE_YIELDED, "Lily VIP đang kết nối / trò chuyện...")
                     } else {
                         zombieMicSinceMs = 0L
-                        if (now < yieldGraceUntilMs && !seenExternalRecorderDuringYield) {
+                        val onOwnSleepFace = MinaPowerAccessibilityService.currentForegroundPkg == packageName
+                        if (!onOwnSleepFace && now < yieldGraceUntilMs && !seenExternalRecorderDuringYield) {
                             Thread.sleep(350)
                             continue
                         }
+                        val quietNeedMs = if (onOwnSleepFace) 1_200L else 5_200L
                         if (externalSilentSinceMs == 0L) {
                             externalSilentSinceMs = now
-                        } else if (now - externalSilentSinceMs >= 5200L) {
-                            val hadSession = seenExternalRecorderDuringYield
+                        } else if (now - externalSilentSinceMs >= quietNeedMs) {
                             yielded = false
                             seenExternalRecorderDuringYield = false
                             externalSilentSinceMs = 0L
                             MinaKwsNative.nativeReset(kwsHandle)
-                            if (hadSession) {
-                                completedLilySessions++
-                                Log.i(TAG, "Lily finished session #$completedLilySessions -> Re-acquiring mic for Hi Tho Kho KWS")
-                                // Lily VIP v3.1.2 rò rỉ 1 AudioTrack mỗi phiên và tràn bộ nhớ AudioFlinger (-12 ENOMEM) ở phiên thứ 14!
-                                // Tự động làm mới sạch tiến trình Lily mỗi 7 phiên lúc máy đang rảnh để KHÔNG BAO GIỜ bị câm tiếng!
-                                if (completedLilySessions >= 7 &&
-                                    MinaPowerAccessibilityService.currentForegroundPkg == LILY_PKG &&
-                                    MinaPowerAccessibilityService.isLilyDisconnectedOrSleeping()
-                                ) {
-                                    completedLilySessions = 0
-                                    MinaPowerAccessibilityService.recycleLilyProcess(
-                                        applicationContext,
-                                        "Proactive AudioTrack GC after 7 sessions"
-                                    )
-                                }
-                            } else {
-                                Log.i(TAG, "Lily finished session -> Re-acquiring mic for Hi Tho Kho KWS")
-                            }
+                            Log.i(TAG, "Mic free (onSleepFace=$onOwnSleepFace) -> Re-acquiring mic for Hi Tho Kho KWS")
                             continue
                         }
                     }
@@ -2001,7 +1994,7 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                     yielded = true
                     seenExternalRecorderDuringYield = false
                     externalSilentSinceMs = 0L
-                    yieldGraceUntilMs = System.currentTimeMillis() + 9500L
+                    yieldGraceUntilMs = System.currentTimeMillis() + 12_000L
 
                     triggerLilyConversation(kw)
                     updateState(STATE_YIELDED, "Đã gọi Lily VIP (từ khóa: $kw)...")
@@ -2098,7 +2091,10 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                 }, 450L)
                 mainHandler.postDelayed({
                     MinaPowerAccessibilityService.wakeLilyIfSleeping()
-                }, 2000L)
+                }, 2200L)
+                mainHandler.postDelayed({
+                    MinaPowerAccessibilityService.wakeLilyIfSleeping()
+                }, 4200L)
             } catch (e: Throwable) {
                 Log.e(TAG, "Failed to launch Lily: ${e.message}")
             }

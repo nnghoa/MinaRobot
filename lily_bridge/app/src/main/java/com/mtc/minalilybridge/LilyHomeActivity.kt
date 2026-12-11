@@ -5,19 +5,29 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
- * Màn hình chính (Home Launcher) nhẹ tối giản cho Robot Lily VIP:
- * 1. Mỗi khi bật nguồn máy hoặc bấm về Home, tự động khởi chạy dịch vụ MCP 18 Gia sư / Kho Nhạc / Nguồn
- *    và mở thẳng giao diện gương mặt trò chuyện của Lily.
- * 2. Khi nhận extra `recycle_lily=true`: tạm giữ nền đen ~0.85s để đưa `com.sensornotes.xiaozhi` về nền,
- *    gọi `killBackgroundProcesses` giải phóng sạch toàn bộ AudioTrack / AudioRecord bị rò rỉ trên Lily v3.1.2
- *    (ngăn triệt để lỗi AudioTrack status -12 ENOMEM câm tiếng sau ~14 phiên!), rồi mở lại Lily mới tinh!
+ * Màn hình chính (Home Launcher) & Màn hình Ngủ Thỏ Khờ (Sleep Face) cho Robot Lily VIP:
+ * 1. `sleep_mode=true`: Hiển thị gương mặt Thỏ Khờ đang ngủ (︶ ︶ z z z + đồng hồ), đưa `com.sensornotes.xiaozhi`
+ *    về nền và gọi `killBackgroundProcesses` giải phóng 100% AudioRecord + AudioTrack rò rỉ (diệt tận gốc cả lỗi -38
+ *    lẫn lỗi -12 ENOMEM, đồng thời nhả Mic 100% cho "Hi Thỏ Khờ / Thỏ Khờ ơi" lắng nghe 24/7 không còn vòng lặp 2 phút!).
+ *    Chạm bất kỳ đâu trên màn hình hoặc nói "Hi Thỏ Khờ" sẽ đánh thức Lily VIP mới tinh tức thì.
+ * 2. `recycle_lily=true`: Làm mới tiến trình Lily VIP (~0.9s) rồi mở lại ngay.
+ * 3. Mặc định (bấm Home / bật máy): Khởi chạy dịch vụ MCP và mở thẳng giao diện Lily VIP.
  */
 class LilyHomeActivity : Activity() {
 
@@ -25,9 +35,31 @@ class LilyHomeActivity : Activity() {
         private const val TAG = "LilyHome"
         const val EXTRA_RECYCLE_LILY = "recycle_lily"
         const val EXTRA_RECYCLE_REASON = "recycle_reason"
+        const val EXTRA_SLEEP_MODE = "sleep_mode"
+        const val EXTRA_SLEEP_REASON = "sleep_reason"
+
+        @Volatile
+        var isSleepFaceActive: Boolean = false
+            private set
     }
 
     private val handler = Handler(Looper.getMainLooper())
+    private var inSleepMode = false
+    private var tvClock: TextView? = null
+    private var tvZzz: TextView? = null
+    private var zzzFrame = 0
+
+    private val sleepTickRunnable = object : Runnable {
+        override fun run() {
+            if (!inSleepMode || isFinishing) return
+            val nowStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+            tvClock?.text = nowStr
+            val zFrames = arrayOf("z", "z  z", "z  z  z", "   z  z  Z")
+            tvZzz?.text = zFrames[zzzFrame % zFrames.size]
+            zzzFrame++
+            handler.postDelayed(this, 1200L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,21 +68,159 @@ class LilyHomeActivity : Activity() {
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleIntent(intent)
     }
 
+    override fun onDestroy() {
+        inSleepMode = false
+        isSleepFaceActive = false
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
+
     private fun handleIntent(inIntent: Intent?) {
+        handler.removeCallbacksAndMessages(null)
+        val sleepMode = inIntent?.getBooleanExtra(EXTRA_SLEEP_MODE, false) == true
         val recycle = inIntent?.getBooleanExtra(EXTRA_RECYCLE_LILY, false) == true
-        if (recycle) {
-            val reason = inIntent?.getStringExtra(EXTRA_RECYCLE_REASON) ?: "AudioTrack GC"
-            recycleLilyAndRelaunch(reason)
-        } else {
+        when {
+            sleepMode -> {
+                val reason = inIntent?.getStringExtra(EXTRA_SLEEP_REASON) ?: "Idle sleep"
+                enterSleepFace(reason)
+            }
+            recycle -> {
+                val reason = inIntent?.getStringExtra(EXTRA_RECYCLE_REASON) ?: "AudioTrack GC"
+                recycleLilyAndRelaunch(reason)
+            }
+            else -> {
+                routeToLilyChat()
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun enterSleepFace(reason: String) {
+        inSleepMode = true
+        isSleepFaceActive = true
+        MinaPowerAccessibilityService.markForeground(packageName)
+        Log.i(TAG, "Entering Thỏ Khờ Sleep Face ($reason) -> freeing Lily AudioRecord/AudioTracks for 24/7 KWS")
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.BLACK)
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setPadding(16, 10, 16, 10)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                Log.i(TAG, "User tapped Thỏ Khờ Sleep Face -> waking Lily VIP now")
+                wakeLilyFromSleepFace()
+            }
+        }
+
+        val zzzView = TextView(this).apply {
+            text = "z  z  z"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#FBBF24"))
+            gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(0, 0, 18, 0)
+            }
+        }
+        tvZzz = zzzView
+        root.addView(zzzView)
+
+        val eyesView = TextView(this).apply {
+            text = "︶      ︶"
+            textSize = 38f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#38BDF8"))
+            gravity = Gravity.CENTER
+            setPadding(0, 4, 0, 6)
+        }
+        root.addView(eyesView)
+
+        val clockView = TextView(this).apply {
+            text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#94A3B8"))
+            gravity = Gravity.CENTER
+        }
+        tvClock = clockView
+        root.addView(clockView)
+
+        val hintView = TextView(this).apply {
+            text = "🐰 Thỏ Khờ của chị Mina • Nói \"Hi Thỏ Khờ\" hoặc chạm để trò chuyện"
+            textSize = 9.5f
+            setTextColor(Color.parseColor("#64748B"))
+            gravity = Gravity.CENTER
+            setPadding(0, 10, 0, 0)
+        }
+        root.addView(hintView)
+
+        setContentView(root)
+        handler.post(sleepTickRunnable)
+
+        // Dọn sạch tiến trình Lily ở nền (450ms & 1200ms) để giải phóng 100% AudioRecord & AudioTrack rò rỉ
+        handler.postDelayed({ killLilyBg("450ms") }, 450L)
+        handler.postDelayed({
+            killLilyBg("1200ms")
+            // Đánh thức MinaBridgeService chiếm lại Mic ngay cho "Hi Thỏ Khờ / Thỏ Khờ ơi"
+            try {
+                val svc = Intent(this, MinaBridgeService::class.java)
+                    .setAction(MinaBridgeService.ACTION_START_LISTENING)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(svc)
+                } else {
+                    startService(svc)
+                }
+            } catch (_: Throwable) {
+            }
+        }, 1200L)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun killLilyBg(label: String) {
+        if (!inSleepMode || isFinishing) return
+        try {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            am.killBackgroundProcesses(MinaBridgeService.LILY_PKG)
+            Log.i(TAG, "SleepFace($label): killBackgroundProcesses(${MinaBridgeService.LILY_PKG}) executed")
+        } catch (e: Throwable) {
+            Log.w(TAG, "SleepFace($label) kill warning: ${e.message}")
+        }
+    }
+
+    private fun wakeLilyFromSleepFace() {
+        inSleepMode = false
+        isSleepFaceActive = false
+        handler.removeCallbacksAndMessages(null)
+        try {
+            val svc = Intent(this, MinaBridgeService::class.java)
+                .setAction(MinaBridgeService.ACTION_WAKE_LILY_NOW)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(svc)
+            } else {
+                startService(svc)
+            }
+        } catch (e: Throwable) {
+            Log.w(TAG, "wakeLilyFromSleepFace fallback: ${e.message}")
             routeToLilyChat()
         }
     }
 
     @SuppressLint("MissingPermission")
     private fun recycleLilyAndRelaunch(reason: String) {
+        inSleepMode = false
         Log.w(TAG, "Recycling com.sensornotes.xiaozhi process ($reason) to free leaked AudioTracks/AudioRecords")
         MinaPowerAccessibilityService.extendVipSwitchGrace(8_000L)
         try {
@@ -66,7 +236,6 @@ class LilyHomeActivity : Activity() {
         } catch (_: Throwable) {
         }
 
-        // Chờ 450ms cho Lily VIP hoàn toàn xuống nền (CACHED_APP), rồi killBackgroundProcesses giải phóng sạch 100% AudioTrack!
         handler.postDelayed({
             try {
                 val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -77,14 +246,12 @@ class LilyHomeActivity : Activity() {
             }
             handler.postDelayed({
                 routeToLilyChat(yieldMs = 6_500L)
-                // Ngắt tự kết nối lạnh của Lily sau ~3.8s để Lily ngủ êm z z z (active_AudioIn=0)
-                // và nhả Mic ngay cho "Hi Thỏ Khờ", chặn tuyệt đối vòng lặp tự recycle mỗi 2 phút!
-                MinaPowerAccessibilityService.putFreshLilyToSleepAfterRecycle()
             }, 450L)
         }, 450L)
     }
 
     private fun routeToLilyChat(yieldMs: Long = 6000L) {
+        inSleepMode = false
         try {
             val svc = Intent(this, MinaBridgeService::class.java).apply {
                 action = MinaBridgeService.ACTION_YIELD_30S

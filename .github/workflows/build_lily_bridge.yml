@@ -36,19 +36,19 @@ jobs:
             echo "::error::Gradle failed: $ERR"
             exit 1
           fi
-          cp lily_bridge/app/build/outputs/apk/release/app-release.apk Mina_Lily_Bridge_v1.3.2_release.apk
-          ls -lh Mina_Lily_Bridge_v1.3.2_release.apk
+          cp lily_bridge/app/build/outputs/apk/release/app-release.apk Mina_Lily_Bridge_v1.3.3_release.apk
+          ls -lh Mina_Lily_Bridge_v1.3.3_release.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Mina_Lily_Bridge_v1.3.2_release
-          path: Mina_Lily_Bridge_v1.3.2_release.apk
+          name: Mina_Lily_Bridge_v1.3.3_release
+          path: Mina_Lily_Bridge_v1.3.3_release.apk
 
       - name: Publish Release Asset for Direct Download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: lily-bridge-v1.3.2
-          name: "Mina Lily Bridge v1.3.2 (Fix 2-min Lily Recycle Loop: Auto-Sleep Fresh Lily -> Always-Ready Hi Tho Kho KWS)"
-          files: Mina_Lily_Bridge_v1.3.2_release.apk
+          tag_name: lily-bridge-v1.3.3
+          name: "Mina Lily Bridge v1.3.3 (Thỏ Khờ Sleep Face: Zero 2-min Loop, Zero -12/-38 Leaks, 24/7 Hi Thỏ Khờ KWS)"
+          files: Mina_Lily_Bridge_v1.3.3_release.apk
           prerelease: false

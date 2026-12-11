@@ -263,7 +263,7 @@ class MinaLocalMcpServer(
                         val info = JSONObject()
                             .put("status", "ok")
                             .put("service", "MinaLilyBridge")
-                            .put("version", "1.3.2")
+                            .put("version", "1.3.3")
                             .put("robotName", MinaTutorCatalog.ROBOT_NAME)
                             .put("ownerName", MinaTutorCatalog.OWNER_NAME)
                             .put("mcpEndpoint", "http://127.0.0.1:$PORT/mcp")
@@ -486,6 +486,12 @@ class MinaLocalMcpServer(
         }
         val norm = MinaTutorCatalog.normalize(raw)
         val msg = when {
+            norm.contains("sleep_tho_kho") || norm.contains("sleep tho kho") || norm.contains("ngu tho kho") -> {
+                mainHandler.postDelayed({
+                    MinaPowerAccessibilityService.enterThoKhoSleepMode(appContext, "Manual /power/sleep_tho_kho")
+                }, 300L)
+                "Đang đưa Thỏ Khờ về gương mặt ngủ z z z và bật lắng nghe 'Hi Thỏ Khờ' 24/7."
+            }
             norm.contains("recycle") || norm.contains("lam moi") || norm.contains("restart lily") -> {
                 mainHandler.postDelayed({
                     MinaPowerAccessibilityService.recycleLilyProcess(appContext, "Manual /power/recycle_lily")

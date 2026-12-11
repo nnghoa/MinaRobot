@@ -152,6 +152,48 @@ class MinaPowerAccessibilityService : AccessibilityService() {
          * Hàm này chờ Lily mở xong (~3.6s) rồi bấm êm "Dừng nghe" 1 lần để đưa Lily về ngủ z z z (active_AudioIn = 0),
          * nhả Mic ngay cho MinaBridgeService lắng nghe "Hi Thỏ Khờ / Thỏ Khờ ơi" cả ngày không bao giờ lặp lại!
          */
+        /**
+         * Đưa Robot vào Màn hình Ngủ Thỏ Khờ (LilyHomeActivity sleep_mode=true):
+         * 1. Nếu Lily VIP đang mở phiên nghe/kết nối -> bấm êm "Dừng nghe" trước để hạ tiến trình Lily xuống nền (adj 700).
+         * 2. Mở gương mặt ngủ Thỏ Khờ (︶ ︶ z z z + đồng hồ), dọn sạch 100% AudioRecord & AudioTrack của Lily ở nền,
+         *    giải phóng hoàn toàn Mic cho "Hi Thỏ Khờ / Thỏ Khờ ơi" lắng nghe 24/7 — dứt điểm hoàn toàn vòng lặp 2 phút!
+         */
+        fun enterThoKhoSleepMode(context: android.content.Context, reason: String): Boolean {
+            val now = System.currentTimeMillis()
+            if (isVipSwitchInProgress() || now - lastZombieHealMs < 15_000L) return false
+            val s = instanceRef?.get()
+            val root = if (s != null) safeRoot(s) else null
+            // Tuyệt đối không ngắt khi đang ở màn hình phụ (Cài đặt, Quản lý MCP, Danh sách trợ lý) hoặc app khác
+            if (root != null) {
+                val pkg = root.packageName?.toString()
+                if (pkg != MinaBridgeService.LILY_PKG) return false
+                if (isSubPage(root) || isAssistantsListPage(root) || isNavigationDrawerOpen(root)) return false
+            }
+
+            lastZombieHealMs = now
+            val wasActive = root != null && isLilyActivelyConnected(root)
+            Log.i(TAG, "Entering Thỏ Khờ Sleep Mode ($reason, wasActive=$wasActive)")
+            if (wasActive) {
+                stopStuckLilyListening(bypassGrace = true)
+            }
+            val delayMs = if (wasActive) 1_350L else 180L
+            val appCtx = context.applicationContext
+            mainHandler.postDelayed({
+                if (isVipSwitchInProgress() || lastUserWakeMs >= now) return@postDelayed
+                try {
+                    val intent = Intent(appCtx, LilyHomeActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                        putExtra(LilyHomeActivity.EXTRA_SLEEP_MODE, true)
+                        putExtra(LilyHomeActivity.EXTRA_SLEEP_REASON, reason)
+                    }
+                    appCtx.startActivity(intent)
+                } catch (e: Throwable) {
+                    Log.w(TAG, "enterThoKhoSleepMode startActivity failed: ${e.message}")
+                }
+            }, delayMs)
+            return true
+        }
+
         fun putFreshLilyToSleepAfterRecycle() {
             val scheduledAt = System.currentTimeMillis()
             mainHandler.postDelayed({ trySleepFreshLilyIfIdle(scheduledAt, "3.8s") }, 3_800L)
@@ -915,7 +957,7 @@ class MinaPowerAccessibilityService : AccessibilityService() {
                 return
             }
 
-            val inLily = (currentForegroundPkg == MinaBridgeService.LILY_PKG)
+            val inLily = (currentForegroundPkg == MinaBridgeService.LILY_PKG) || LilyHomeActivity.isSleepFaceActive
             if (inLily) {
                 val openedMenu = try {
                     val menuIntent = Intent(Intent.ACTION_MAIN).apply {
