@@ -59,7 +59,7 @@ android {
     }
 
     signingConfigs {
-        minaFixed {
+        debug {
             storeFile = file("mina_debug.keystore")
             storePassword = "android"
             keyAlias = "androiddebugkey"
@@ -69,7 +69,7 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.minaFixed
+            signingConfig = signingConfigs.debug
             minifyEnabled = false
             shrinkResources = false
         }
