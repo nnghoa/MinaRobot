@@ -56,7 +56,7 @@ class MinaBridgeService : Service() {
         private const val TAG = "MinaBridgeSvc"
         private const val NOTIF_CHANNEL_ID = "mina_lily_bridge_channel"
         private const val NOTIF_ID = 1808
-        private const val CURRENT_KW_SCHEMA_VERSION = 10
+        private const val CURRENT_KW_SCHEMA_VERSION = 11
 
         const val PREFS_NAME = "mina_lily_bridge_prefs"
         const val KEY_ENABLED = "listening_enabled"
@@ -162,25 +162,25 @@ d ào h é ēi :2.9 #0.045 @Thỏ_Khờ_ơi
 T AO1 K ER1 ER1 :2.8 #0.055 @Thỏ_Khờ_ơi
 T AO1 HH ER1 ER1 :2.8 #0.055 @Thỏ_Khờ_ơi
 T AO1 K ER1 OY1 :2.8 #0.055 @Thỏ_Khờ_ơi
-q iáo t òu h é :2.9 #0.045 @Chào_Thỏ_Khờ
-q iáo t òu h ē :2.9 #0.045 @Chào_Thỏ_Khờ
-q iāo t òu h é :2.9 #0.045 @Chào_Thỏ_Khờ
-q iáo t ào h é :2.9 #0.045 @Chào_Thỏ_Khờ
-ch áo t òu h é :2.8 #0.055 @Chào_Thỏ_Khờ
-q iāo k è h é :2.9 #0.045 @Chào_Thỏ_Khờ
-q iāo h ǎo h é :2.9 #0.045 @Chào_Thỏ_Khờ
-q iāo t ào h ē :2.9 #0.045 @Chào_Thỏ_Khờ
-q iāo d ào k è :2.9 #0.045 @Chào_Thỏ_Khờ
-q iáo k è h é :2.9 #0.045 @Chào_Thỏ_Khờ
-q iáo h ǎo h ē :2.9 #0.045 @Chào_Thỏ_Khờ
-ch áo h ǎo h ē :2.8 #0.055 @Chào_Thỏ_Khờ
-ch áo h ǎo h é :2.8 #0.055 @Chào_Thỏ_Khờ
-ch áo h ǎo k è :2.8 #0.055 @Chào_Thỏ_Khờ
-ch áo t ào h ē :2.8 #0.055 @Chào_Thỏ_Khờ
-ch áo t ào k è :2.8 #0.055 @Chào_Thỏ_Khờ
-ch áo d ào k è :2.8 #0.055 @Chào_Thỏ_Khờ
-ch ào h ǎo h ē :2.8 #0.055 @Chào_Thỏ_Khờ
-ch ào t ào h ē :2.8 #0.055 @Chào_Thỏ_Khờ
+q iáo t òu h é :2.7 #0.060 @Chào_Thỏ_Khờ
+q iáo t òu h ē :2.7 #0.060 @Chào_Thỏ_Khờ
+q iāo t òu h é :2.7 #0.060 @Chào_Thỏ_Khờ
+q iáo t ào h é :2.7 #0.060 @Chào_Thỏ_Khờ
+ch áo t òu h é :2.7 #0.060 @Chào_Thỏ_Khờ
+q iāo k è h é :2.7 #0.060 @Chào_Thỏ_Khờ
+q iāo h ǎo h é :2.7 #0.060 @Chào_Thỏ_Khờ
+q iāo t ào h ē :2.7 #0.060 @Chào_Thỏ_Khờ
+q iāo d ào k è :2.7 #0.060 @Chào_Thỏ_Khờ
+q iáo k è h é :2.7 #0.060 @Chào_Thỏ_Khờ
+q iáo h ǎo h ē :2.7 #0.060 @Chào_Thỏ_Khờ
+ch áo h ǎo h ē :2.7 #0.060 @Chào_Thỏ_Khờ
+ch áo h ǎo h é :2.7 #0.060 @Chào_Thỏ_Khờ
+ch áo h ǎo k è :2.7 #0.060 @Chào_Thỏ_Khờ
+ch áo t ào h ē :2.7 #0.060 @Chào_Thỏ_Khờ
+ch áo t ào k è :2.7 #0.060 @Chào_Thỏ_Khờ
+ch áo d ào k è :2.7 #0.060 @Chào_Thỏ_Khờ
+ch ào h ǎo h ē :2.7 #0.060 @Chào_Thỏ_Khờ
+ch ào t ào h ē :2.7 #0.060 @Chào_Thỏ_Khờ
 CH AW1 T AO1 K ER1 :2.8 #0.055 @Chào_Thỏ_Khờ
 CH AW1 T AO1 HH ER1 :2.8 #0.055 @Chào_Thỏ_Khờ
 CH AW1 T AA1 K ER1 :2.8 #0.055 @Chào_Thỏ_Khờ
@@ -1604,6 +1604,7 @@ T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
         var yieldGraceUntilMs = 0L
         var seenExternalRecorderDuringYield = false
         var externalSilentSinceMs = 0L
+        var zombieMicSinceMs = 0L
         var checkExtCounter = 0
 
         try {
@@ -1649,13 +1650,17 @@ T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
                 // 3. Tạm nhường Mic từ thông báo hoặc chuyển trợ lý VIP
                 if (now < forceYieldUntilMs) {
                     if (audioRecord != null) stopActiveCapture()
+                    yielded = true
+                    externalSilentSinceMs = 0L
+                    zombieMicSinceMs = 0L
                     val remSec = ((forceYieldUntilMs - now) / 1000L).coerceAtLeast(1L)
                     updateState(STATE_YIELDED, "Đang tạm nhường Mic (${remSec}s)...")
                     Thread.sleep(450)
                     continue
                 }
 
-                // 4. Trạng thái ĐANG NHƯỜNG MIC CHO LILY VIP (Chờ cả lúc Lily đang kết nối / nghe / phát giọng nói TTS / chuyển VIP!)
+                // 4. Trạng thái ĐANG NHƯỜNG MIC CHO LILY VIP (Chờ cả lúc Lily đang kết nối / nghe / phát TTS / chuyển VIP,
+                //    đồng thời tự chữa lỗi rò rỉ zombie AudioRecord nếu Lily kẹt Mic > 8s lúc đang ngủ hoặc Lỗi kết nối!)
                 if (yielded) {
                     val lilyRecording = hasExternalRecorder(-1)
                     val lilyUiActive = MinaPowerAccessibilityService.isLilyActiveOrConnecting()
@@ -1665,14 +1670,29 @@ T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
                     if (lilyRecording) {
                         seenExternalRecorderDuringYield = true
                         externalSilentSinceMs = 0L
-                        updateState(STATE_YIELDED, "Lily VIP đang nghe đàm thoại...")
+                        if (!lilySpeakingTts && MinaPowerAccessibilityService.isLilyDisconnectedOrSleeping()) {
+                            if (zombieMicSinceMs == 0L) {
+                                zombieMicSinceMs = now
+                            } else if (now - zombieMicSinceMs >= 8000L) {
+                                Log.w(TAG, "Detected Lily v3.1.2 zombie AudioRecord (>8s while disconnected/sleeping) -> auto-healing!")
+                                zombieMicSinceMs = 0L
+                                MinaPowerAccessibilityService.healLilyZombieMic()
+                                updateState(STATE_YIELDED, "Tự giải phóng Mic kẹt trên Lily VIP...")
+                            }
+                        } else {
+                            zombieMicSinceMs = 0L
+                            updateState(STATE_YIELDED, "Lily VIP đang nghe đàm thoại...")
+                        }
+                    } else if (lilySpeakingTts) {
+                        externalSilentSinceMs = 0L
+                        zombieMicSinceMs = 0L
+                        updateState(STATE_YIELDED, "Lily VIP đang trả lời (giữ nhường Mic)...")
                     } else if (lilyUiActive) {
                         externalSilentSinceMs = 0L
+                        zombieMicSinceMs = 0L
                         updateState(STATE_YIELDED, "Lily VIP đang kết nối / trò chuyện...")
-                    } else if (seenExternalRecorderDuringYield && lilySpeakingTts) {
-                        externalSilentSinceMs = 0L
-                        updateState(STATE_YIELDED, "Lily VIP đang trả lời (giữ nhường Mic)...")
                     } else {
+                        zombieMicSinceMs = 0L
                         if (now < yieldGraceUntilMs && !seenExternalRecorderDuringYield) {
                             Thread.sleep(350)
                             continue
@@ -1694,10 +1714,14 @@ T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
 
                 // 5. Đảm bảo luồng đọc Mic đang chạy
                 if (audioRecord == null) {
-                    if (hasExternalRecorder(-1) || MinaPowerAccessibilityService.isLilyActiveOrConnecting()) {
+                    val ownMusicPlaying = musicLibrary?.isPlaying == true
+                    val lilySpeakingNow = (!ownMusicPlaying && audioManager.isMusicActive) ||
+                        audioManager.mode == AudioManager.MODE_IN_COMMUNICATION
+                    if (hasExternalRecorder(-1) || lilySpeakingNow || MinaPowerAccessibilityService.isLilyActiveOrConnecting()) {
                         yielded = true
                         seenExternalRecorderDuringYield = hasExternalRecorder(-1)
                         externalSilentSinceMs = 0L
+                        zombieMicSinceMs = 0L
                         updateState(STATE_YIELDED, "Lily VIP đang sử dụng Mic...")
                         Thread.sleep(500)
                         continue

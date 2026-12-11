@@ -21,7 +21,8 @@ import java.lang.ref.WeakReference
  *    để nhấn 1 lần chuyển Gương mặt Lily -> Menu (ATV Launcher), nhấn lần nữa quay lại Gương mặt Lily!
  * 2. Gọi performGlobalAction(GLOBAL_ACTION_POWER_DIALOG) mở hộp thoại Tắt nguồn / Khởi động lại gốc Android.
  * 3. Đánh thức & tự phục hồi kết nối Lily VIP 100% chính xác (tránh chạm nhầm ≡ Drawer, dùng dispatchTap trên Rect Compose).
- * 4. Tự động chuyển đổi giọng Trợ lý VIP thật trong "Danh sách trợ lý" (Lily mỏ hỗn, Thầy Minh, Cô Xuân, Cấu hình chính...).
+ * 4. Tự động chuyển đổi giọng Trợ lý VIP thật trong "Danh sách trợ lý" (Lily mỏ hỗn, Cấu hình chính, Thầy Minh, Cô Xuân...).
+ * 5. Tự chữa lỗi rò rỉ zombie AudioRecord của Lily VIP v3.1.2 (flush Compose lifecycle khi bị kẹt Mic lúc đang ngủ / Lỗi kết nối).
  */
 class MinaPowerAccessibilityService : AccessibilityService() {
 
@@ -29,6 +30,12 @@ class MinaPowerAccessibilityService : AccessibilityService() {
         private const val TAG = "LilyPowerAcc"
         const val ATV_LAUNCHER_PKG = "ca.dstudio.atvlauncher.pro"
         const val ATV_LAUNCHER_ACT = "ca.dstudio.atvlauncher.screens.launcher.LauncherActivity"
+
+        private val ASSISTANT_CARD_MARKERS = listOf(
+            "Lily mỏ hỗn", "Thầy Minh", "Cấu hình chính", "Lily thân thiện",
+            "Thầy Hùng", "Cô Xuân", "Thầy Khoa", "Thầy Trung", "Thầy Duy",
+            "Cô Kim", "Thầy Toàn", "Thầy Hải", "Trung Kiên", "Nam Minh"
+        )
 
         @Volatile
         private var instanceRef: WeakReference<MinaPowerAccessibilityService>? = null
@@ -42,6 +49,9 @@ class MinaPowerAccessibilityService : AccessibilityService() {
 
         @Volatile
         private var lastBlankRecoveryMs: Long = 0L
+
+        @Volatile
+        private var lastZombieHealMs: Long = 0L
 
         @Volatile
         private var vipSwitchActiveUntilMs: Long = 0L
@@ -77,6 +87,109 @@ class MinaPowerAccessibilityService : AccessibilityService() {
             } catch (_: Throwable) {
                 false
             }
+        }
+
+        /**
+         * Trả về true khi giao diện Lily VIP rõ ràng đang ở trạng thái NGẮT KẾT NỐI / NGỦ / MẮT TRẮNG LỖI KẾT NỐI
+         * (không phải đang nghe / đang nói / đang kết nối / đang chuyển trợ lý).
+         * Dùng để phát hiện chính xác lỗi rò rỉ zombie AudioRecord của Lily VIP v3.1.2!
+         */
+        fun isLilyDisconnectedOrSleeping(): Boolean {
+            if (isVipSwitchInProgress()) return false
+            val svc = instanceRef?.get() ?: return false
+            return try {
+                val root = svc.rootInActiveWindow ?: return false
+                if (root.packageName?.toString() != MinaBridgeService.LILY_PKG) return false
+                if (isLilyActivelyConnected(root)) return false
+                // 1. Chat Hub đang hiển thị nút "Kết nối" hoặc "Chưa kết nối" / "Lỗi kết nối"
+                if (hasExactTextNode(root, "Kết nối")) return true
+                if (hasAnyTextContaining(root, listOf("Chưa kết nối", "Lỗi kết nối"))) return true
+                // 2. Gương mặt RoboEyes (Fp1) đang ngủ "z z z" hoặc Mắt Trắng Trống (không có ".")
+                if (isStrictRoboEyesFace(root)) {
+                    return !hasExactTextNode(root, ".")
+                }
+                false
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+        /**
+         * Tự chữa lỗi rò rỉ zombie AudioRecord của Lily VIP v3.1.2:
+         * Khi "Trò chuyện ở tất cả màn hình" đang TẮT, chỉ cần chuyển thoáng qua "Quản lý MCP" 700ms
+         * rồi quay lại "Cuộc trò chuyện", Compose DisposableEffect của Lily sẽ đóng sạch AudioRecord bị kẹt
+         * trong < 1 giây để "Hi Thỏ Khờ" rảnh tay tiếp tục lắng nghe bình thường!
+         */
+        fun healLilyZombieMic(): Boolean {
+            val now = System.currentTimeMillis()
+            if (isVipSwitchInProgress() || now - lastZombieHealMs < 25_000L) return false
+            val svc = instanceRef?.get() ?: return false
+            lastZombieHealMs = now
+            extendVipSwitchGrace(5_500L)
+            Log.w(TAG, "Healing Lily v3.1.2 zombie AudioRecord leak via Compose lifecycle flush (MCP -> Chat)")
+
+            mainHandler.post {
+                val s = instanceRef?.get() ?: return@post
+                val r = safeRoot(s) ?: return@post
+                if (r.packageName?.toString() != MinaBridgeService.LILY_PKG) return@post
+
+                if (isStrictRoboEyesFace(r)) {
+                    val closeNode = findNodeByContentDesc(r, "Đóng")
+                    if (closeNode != null) {
+                        tapNodeBounds(s, closeNode, 29f, 29f)
+                        mainHandler.postDelayed({ zombieFlushOpenDrawerAndBounce() }, 500L)
+                    } else {
+                        dispatchTap(s, 154f, 120f)
+                        mainHandler.postDelayed({
+                            val s2 = instanceRef?.get() ?: return@postDelayed
+                            val r2 = safeRoot(s2)
+                            if (r2 != null && isStrictRoboEyesFace(r2)) {
+                                val c2 = findNodeByContentDesc(r2, "Đóng")
+                                if (c2 != null) tapNodeBounds(s2, c2, 29f, 29f) else dispatchTap(s2, 29f, 29f)
+                            }
+                            mainHandler.postDelayed({ zombieFlushOpenDrawerAndBounce() }, 500L)
+                        }, 360L)
+                    }
+                } else {
+                    zombieFlushOpenDrawerAndBounce()
+                }
+            }
+            return true
+        }
+
+        private fun zombieFlushOpenDrawerAndBounce() {
+            val s = instanceRef?.get() ?: return
+            val r = safeRoot(s) ?: return
+            if (r.packageName?.toString() != MinaBridgeService.LILY_PKG) return
+            if (isLilyActivelyConnected(r)) return
+
+            if (!isNavigationDrawerOpen(r)) {
+                openDrawerFromSubPage(s, r)
+            }
+            mainHandler.postDelayed({
+                val s2 = instanceRef?.get() ?: return@postDelayed
+                val r2 = safeRoot(s2) ?: return@postDelayed
+                if (isNavigationDrawerOpen(r2)) {
+                    tapNodeByExactText(s2, r2, "Quản lý MCP") || dispatchTap(s2, 150f, 175f)
+                    Log.i(TAG, "Zombie heal step 1 -> opened Quản lý MCP to release leaked AudioRecord")
+                }
+                // Đợi 850ms cho DisposableEffect đóng hẳn AudioRecord -> quay lại Cuộc trò chuyện!
+                mainHandler.postDelayed({
+                    val s3 = instanceRef?.get() ?: return@postDelayed
+                    val r3 = safeRoot(s3) ?: return@postDelayed
+                    if (r3.packageName?.toString() != MinaBridgeService.LILY_PKG) return@postDelayed
+                    openDrawerFromSubPage(s3, r3)
+                    mainHandler.postDelayed({
+                        val s4 = instanceRef?.get() ?: return@postDelayed
+                        val r4 = safeRoot(s4) ?: return@postDelayed
+                        if (isNavigationDrawerOpen(r4)) {
+                            tapNodeByExactText(s4, r4, "Cuộc trò chuyện") || dispatchTap(s4, 150f, 75f)
+                            Log.i(TAG, "Zombie heal step 2 -> returned to Cuộc trò chuyện cleanly")
+                        }
+                        vipSwitchActiveUntilMs = 0L
+                    }, 480L)
+                }, 850L)
+            }, 480L)
         }
 
         fun openSystemPowerDialog(): Boolean {
@@ -135,7 +248,7 @@ class MinaPowerAccessibilityService : AccessibilityService() {
                 }
 
                 // 4. Nếu đang ở màn hình phụ khác (Chọn trợ lý, Cài đặt, Quản lý MCP...) -> quay về Cuộc trò chuyện
-                if (isSubPage(root)) {
+                if (isSubPage(root) || isAssistantsListPage(root)) {
                     val now = System.currentTimeMillis()
                     if (now - lastBlankRecoveryMs < 1800L) return false
                     lastBlankRecoveryMs = now
@@ -164,7 +277,6 @@ class MinaPowerAccessibilityService : AccessibilityService() {
                     lastBlankRecoveryMs = now
                     val tapped = dispatchTap(svc, 154f, 120f) || clickFirstFullScreenNode(root)
                     Log.i(TAG, "Lily face in Zzz sleep -> dispatched center wake tap (154,120) -> $tapped")
-                    // Nếu 950ms sau vẫn chưa vào ". . ." mà rơi về Chat Hub / mắt trắng -> tự bấm Kết nối
                     mainHandler.postDelayed({
                         val s2 = instanceRef?.get() ?: return@postDelayed
                         val r2 = safeRoot(s2) ?: return@postDelayed
@@ -240,7 +352,6 @@ class MinaPowerAccessibilityService : AccessibilityService() {
                 }
                 Log.i(TAG, "Starting VIP assistant switch -> '$targetDisplayName'")
 
-                // Đảm bảo Lily VIP đang ở tiền cảnh
                 val curRoot = safeRoot(svc)
                 if (curRoot?.packageName?.toString() != MinaBridgeService.LILY_PKG) {
                     try {
@@ -281,10 +392,10 @@ class MinaPowerAccessibilityService : AccessibilityService() {
                 return
             }
 
-            // Đã ở màn hình "Chọn trợ lý" -> tìm và bấm thẻ nhân vật ngay!
+            // Đã ở màn hình "Chọn trợ lý" (kể cả khi tiêu đề đã cuộn khuất lên trên!) -> tìm và bấm thẻ nhân vật ngay!
             if (isAssistantsListPage(root)) {
                 Log.i(TAG, "Reached 'Chọn trợ lý' -> searching for '$targetDisplayName'")
-                stepFindAndTapAssistant(targetDisplayName, scrollAttempts = 0, onDone = onDone)
+                stepFindAndTapAssistant(targetDisplayName, scrollUpAttempts = 0, scrollDownAttempts = 0, onDone = onDone)
                 return
             }
 
@@ -293,7 +404,7 @@ class MinaPowerAccessibilityService : AccessibilityService() {
                 val tapped = tapNodeByExactText(svc, root, "Danh sách trợ lý")
                     || dispatchTap(svc, 150f, 111f)
                 Log.i(TAG, "On ≡ drawer -> tapped 'Danh sách trợ lý' ($tapped)")
-                mainHandler.postDelayed({ stepEnsureAssistantsList(targetDisplayName, attempt + 1, onDone) }, 800L)
+                mainHandler.postDelayed({ stepEnsureAssistantsList(targetDisplayName, attempt + 1, onDone) }, 850L)
                 return
             }
 
@@ -329,7 +440,8 @@ class MinaPowerAccessibilityService : AccessibilityService() {
 
         private fun stepFindAndTapAssistant(
             targetDisplayName: String,
-            scrollAttempts: Int,
+            scrollUpAttempts: Int,
+            scrollDownAttempts: Int,
             onDone: ((Boolean, String) -> Unit)?
         ) {
             val svc = instanceRef?.get() ?: run {
@@ -343,13 +455,12 @@ class MinaPowerAccessibilityService : AccessibilityService() {
                 return
             }
             if (!isAssistantsListPage(root)) {
-                // Nếu màn hình chờ 3s vô tình che mất hoặc vừa chuyển xong -> thử lại nếu chưa đủ
                 if (isLilyActivelyConnected(root)) {
                     vipSwitchActiveUntilMs = System.currentTimeMillis() + 2500L
                     onDone?.invoke(true, "Đã kết nối $targetDisplayName")
                     return
                 }
-                if (scrollAttempts == 0) {
+                if (scrollUpAttempts == 0 && scrollDownAttempts == 0) {
                     stepEnsureAssistantsList(targetDisplayName, 3, onDone)
                     return
                 }
@@ -362,31 +473,67 @@ class MinaPowerAccessibilityService : AccessibilityService() {
             if (match != null) {
                 val rect = Rect()
                 match.getBoundsInScreen(rect)
-                // Đảm bảo điểm chạm nằm gọn trong vùng hiển thị hợp lệ của lưới (y từ 47..232)
-                if (!rect.isEmpty && rect.bottom > 52 && rect.top < 232) {
+                if (!rect.isEmpty && rect.bottom > 48 && rect.top < 232) {
                     val cx = rect.centerX().toFloat().coerceIn(36f, 295f)
-                    val cy = rect.centerY().toFloat().coerceIn(55f, 226f)
+                    val cy = rect.centerY().toFloat().coerceIn(50f, 226f)
                     val ok = dispatchTap(svc, cx, cy)
                     Log.i(TAG, "VIP switch HIT '$targetDisplayName' bounds=$rect -> dispatchTap($cx, $cy) -> $ok")
-                    // Giữ grace thêm 6.5s để Lily VIP kịp tải cấu hình mới, kết nối WebSocket & mở Mic mà không bị KWS cướp Mic!
                     vipSwitchActiveUntilMs = System.currentTimeMillis() + 6500L
+
+                    // Nếu thẻ vừa bấm vốn đã là hồ sơ ĐANG CHỌN, Lily sẽ đứng yên trên 'Chọn trợ lý'
+                    // -> sau 950ms kiểm tra: nếu vẫn ở 'Chọn trợ lý' thì tự quay về 'Cuộc trò chuyện' và bấm 'Kết nối'!
+                    mainHandler.postDelayed({
+                        val s2 = instanceRef?.get() ?: return@postDelayed
+                        val r2 = safeRoot(s2) ?: return@postDelayed
+                        if (r2.packageName?.toString() == MinaBridgeService.LILY_PKG && isAssistantsListPage(r2)) {
+                            Log.i(TAG, "'$targetDisplayName' was already selected -> returning to Cuộc trò chuyện & Kết nối")
+                            openDrawerFromSubPage(s2, r2)
+                            mainHandler.postDelayed({
+                                val s3 = instanceRef?.get() ?: return@postDelayed
+                                val r3 = safeRoot(s3) ?: return@postDelayed
+                                if (isNavigationDrawerOpen(r3)) {
+                                    tapNodeByExactText(s3, r3, "Cuộc trò chuyện") || dispatchTap(s3, 150f, 75f)
+                                    mainHandler.postDelayed({
+                                        val s4 = instanceRef?.get() ?: return@postDelayed
+                                        val r4 = safeRoot(s4) ?: return@postDelayed
+                                        if (!isLilyActivelyConnected(r4)) {
+                                            clickConnectButton(s4, r4)
+                                        }
+                                    }, 550L)
+                                }
+                            }, 480L)
+                        }
+                    }, 950L)
+
                     onDone?.invoke(ok, "Đã chuyển sang $targetDisplayName")
                     return
                 }
             }
 
-            if (scrollAttempts >= 5) {
-                Log.w(TAG, "VIP assistant '$targetDisplayName' not found after $scrollAttempts scrolls")
+            // Nếu tiêu đề "Chọn trợ lý" chưa thấy (danh sách đã bị Lily tự cuộn xuống giữa) -> CUỘN LÊN ĐẦU trước!
+            // Nhờ vậy "Cấu hình chính" (Hàng 1) LUÔN được tìm thấy trong 1 nhịp vuốt!
+            val headerVisible = hasExactTextNode(root, "Chọn trợ lý")
+            if (!headerVisible && scrollUpAttempts < 3 && scrollDownAttempts == 0) {
+                Log.i(TAG, "Scrolling 'Chọn trợ lý' UP to top to locate '$targetDisplayName' (up=${scrollUpAttempts + 1}/3)")
+                dispatchSwipe(svc, 165f, 65f, 165f, 215f, 260L)
+                mainHandler.postDelayed({
+                    stepFindAndTapAssistant(targetDisplayName, scrollUpAttempts + 1, scrollDownAttempts, onDone)
+                }, 550L)
+                return
+            }
+
+            if (scrollDownAttempts >= 5) {
+                Log.w(TAG, "VIP assistant '$targetDisplayName' not found after scrolling")
                 vipSwitchActiveUntilMs = System.currentTimeMillis() + 1000L
                 onDone?.invoke(false, "Không tìm thấy $targetDisplayName trong Danh sách trợ lý")
                 return
             }
 
-            Log.i(TAG, "Scrolling 'Chọn trợ lý' down to locate '$targetDisplayName' (scroll=${scrollAttempts + 1}/5)")
+            Log.i(TAG, "Scrolling 'Chọn trợ lý' DOWN to locate '$targetDisplayName' (down=${scrollDownAttempts + 1}/5)")
             dispatchSwipe(svc, 165f, 210f, 165f, 65f, 280L)
             mainHandler.postDelayed({
-                stepFindAndTapAssistant(targetDisplayName, scrollAttempts + 1, onDone)
-            }, 600L)
+                stepFindAndTapAssistant(targetDisplayName, scrollUpAttempts, scrollDownAttempts + 1, onDone)
+            }, 580L)
         }
 
         private fun safeRoot(svc: AccessibilityService): AccessibilityNodeInfo? {
@@ -398,7 +545,6 @@ class MinaPowerAccessibilityService : AccessibilityService() {
         }
 
         private fun openDrawerFromSubPage(svc: AccessibilityService, root: AccessibilityNodeInfo) {
-            // Tìm nút ≡ góc trên trái ([30,3][39,39]) trên Compose, hoặc dự phòng tọa độ (34, 21) / vuốt cạnh trái
             val menuNode = findTopLeftClickableNode(root)
             if (menuNode != null) {
                 val r = Rect()
@@ -440,11 +586,6 @@ class MinaPowerAccessibilityService : AccessibilityService() {
             }
         }
 
-        /**
-         * Bấm nút "Kết nối" trên Jetpack Compose:
-         * Ưu tiên dispatchTap vào chính giữa Rect của nút "Kết nối" (ổn định 100% trên Android 8.1 Compose,
-         * thay vì ACTION_CLICK vốn hay trả false/bị bỏ qua trên Compose virtual node).
-         */
         private fun clickConnectButton(svc: AccessibilityService, root: AccessibilityNodeInfo): Boolean {
             val connectNode = findNodeByExactText(root, "Kết nối") ?: return false
             val rect = Rect()
@@ -483,14 +624,20 @@ class MinaPowerAccessibilityService : AccessibilityService() {
 
         private fun isAssistantsListPage(root: AccessibilityNodeInfo): Boolean {
             if (isNavigationDrawerOpen(root)) return false
-            return hasExactTextNode(root, "Chọn trợ lý")
+            if (hasClassName(root, "Fp1")) return false
+            if (hasExactTextNode(root, "Chọn trợ lý")) return true
+            // Nếu tiêu đề "Chọn trợ lý" đã cuộn lên trên, vẫn nhận diện chắc chắn qua lưới thẻ trợ lý (không có nút Kết nối / RoboEyes)
+            if (hasExactTextNode(root, "Kết nối") || hasExactTextNode(root, "Dừng nghe") || hasContentDesc(root, "RoboEyes")) {
+                return false
+            }
+            return hasAnyTextContaining(root, ASSISTANT_CARD_MARKERS)
         }
 
         private fun isSubPage(root: AccessibilityNodeInfo): Boolean {
             if (isNavigationDrawerOpen(root)) return false
             return hasAnyTextContaining(
                 root,
-                listOf("Chọn trợ lý", "Cài đặt", "Quản lý MCP", "Quản lý kỹ năng", "Tùy chỉnh cuộc trò chuyện")
+                listOf("Chọn trợ lý", "Cài đặt", "Quản lý MCP", "Quản lý kỹ năng", "Tùy chỉnh cuộc trò chuyện", "Quản lý thiết bị")
             )
         }
 
@@ -508,7 +655,6 @@ class MinaPowerAccessibilityService : AccessibilityService() {
                 d.equals(targetName, ignoreCase = true) ||
                 (t.isNotEmpty() && t.contains(targetName, ignoreCase = true))
             if (matched) {
-                // Trả về thẻ cha clickable để lấy đúng Rect toàn thẻ (ổn định hơn TextView nhỏ)
                 var cur: AccessibilityNodeInfo? = node
                 while (cur != null) {
                     if (cur.isClickable) return cur
@@ -642,7 +788,6 @@ class MinaPowerAccessibilityService : AccessibilityService() {
         }
 
         fun toggleLilyAndMenu(context: android.content.Context) {
-            // Nếu đang tắt màn hình / ngủ tiết kiệm pin -> đánh thức trước
             if (MinaBridgeService.isBlackoutVisible) {
                 val wakeSvc = Intent(context, MinaBridgeService::class.java)
                     .setAction(MinaBridgeService.ACTION_WAKE_FROM_BLACKOUT)
@@ -659,7 +804,6 @@ class MinaPowerAccessibilityService : AccessibilityService() {
 
             val inLily = (currentForegroundPkg == MinaBridgeService.LILY_PKG)
             if (inLily) {
-                // Đang ở gương mặt Lily -> chuyển sang Menu (ATV Launcher)
                 val openedMenu = try {
                     val menuIntent = Intent(Intent.ACTION_MAIN).apply {
                         component = ComponentName(ATV_LAUNCHER_PKG, ATV_LAUNCHER_ACT)
@@ -684,7 +828,6 @@ class MinaPowerAccessibilityService : AccessibilityService() {
                     }
                 }
             } else {
-                // Đang ở Menu (hoặc app khác) -> chuyển thẳng về Gương mặt trò chuyện Lily
                 try {
                     val lilyIntent = context.packageManager.getLaunchIntentForPackage(MinaBridgeService.LILY_PKG)
                     if (lilyIntent != null) {
@@ -707,7 +850,7 @@ class MinaPowerAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instanceRef = WeakReference(this)
-        Log.i(TAG, "MinaPowerAccessibilityService connected (KeyFilter + PowerDialog + VIP Switcher active)")
+        Log.i(TAG, "MinaPowerAccessibilityService connected (KeyFilter + PowerDialog + VIP Switcher + ZombieHeal active)")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -715,7 +858,6 @@ class MinaPowerAccessibilityService : AccessibilityService() {
         val pkg = event.packageName?.toString() ?: return
         if (pkg.isBlank() || pkg == "com.android.systemui" || pkg == "android") return
         val cls = event.className?.toString() ?: ""
-        // Bỏ qua các lớp phủ nổi (FrameLayout / TextView / LinearLayout) của chính cầu nối
         if (pkg == packageName &&
             (cls.contains("FrameLayout") || cls.contains("LinearLayout") || cls.contains("TextView") || cls.contains("View"))
         ) {

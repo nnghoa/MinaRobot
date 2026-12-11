@@ -31,19 +31,19 @@ jobs:
       - name: Build Pure Native Release APK (armeabi-v7a)
         run: |
           gradle -p lily_bridge assembleRelease --no-daemon --stacktrace
-          cp lily_bridge/app/build/outputs/apk/release/app-release.apk Mina_Lily_Bridge_v1.2.8_release.apk
-          ls -lh Mina_Lily_Bridge_v1.2.8_release.apk
+          cp lily_bridge/app/build/outputs/apk/release/app-release.apk Mina_Lily_Bridge_v1.2.9_release.apk
+          ls -lh Mina_Lily_Bridge_v1.2.9_release.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Mina_Lily_Bridge_v1.2.8_release
-          path: Mina_Lily_Bridge_v1.2.8_release.apk
+          name: Mina_Lily_Bridge_v1.2.9_release
+          path: Mina_Lily_Bridge_v1.2.9_release.apk
 
       - name: Publish Release Asset for Direct Download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: lily-bridge-v1.2.8
-          name: "Mina Lily Bridge v1.2.8 (Fix Compose Kết nối + Anti-38 Mic Race + Real VIP Voice Switcher /vip/* + Calibrated Hi Thỏ Khờ KWS)"
-          files: Mina_Lily_Bridge_v1.2.8_release.apk
+          tag_name: lily-bridge-v1.2.9
+          name: "Mina Lily Bridge v1.2.9 (Zombie AudioRecord Auto-Healer + Full TTS Mic Yield + VIP Auto-Scroll-Up)"
+          files: Mina_Lily_Bridge_v1.2.9_release.apk
           prerelease: false

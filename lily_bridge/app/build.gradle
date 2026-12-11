@@ -11,8 +11,8 @@ android {
         applicationId = "com.mtc.mina_lily_bridge"
         minSdk = 24
         targetSdk = 33
-        versionCode = 16
-        versionName = "1.2.8"
+        versionCode = 17
+        versionName = "1.2.9"
 
         ndk {
             abiFilters "armeabi-v7a"
