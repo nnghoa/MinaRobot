@@ -57,7 +57,7 @@ class MinaBridgeService : Service() {
         private const val TAG = "MinaBridgeSvc"
         private const val NOTIF_CHANNEL_ID = "mina_lily_bridge_channel"
         private const val NOTIF_ID = 1808
-        private const val CURRENT_KW_SCHEMA_VERSION = 13
+        private const val CURRENT_KW_SCHEMA_VERSION = 14
 
         const val PREFS_NAME = "mina_lily_bridge_prefs"
         const val KEY_ENABLED = "listening_enabled"
@@ -151,6 +151,43 @@ y í t ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
 y ì t ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
 y ī h ǎo h ē :2.8 #0.055 @Hi_Thỏ_Khờ
 y ī h ǎo h é :2.8 #0.055 @Hi_Thỏ_Khờ
+n ǐ t ou h ē :2.9 #0.045 @Hi_Thỏ_Khờ
+n ǐ t ou h ēng :2.9 #0.045 @Hi_Thỏ_Khờ
+n ǐ t óu h é :2.9 #0.045 @Hi_Thỏ_Khờ
+n ǐ t òu h ē :2.9 #0.045 @Hi_Thỏ_Khờ
+n ǐ k òu k ēng :2.9 #0.045 @Hi_Thỏ_Khờ
+n ǐ k òu h ē :2.9 #0.045 @Hi_Thỏ_Khờ
+n ǐ k àn k àn :2.9 #0.045 @Hi_Thỏ_Khờ
+h āi t óu h é :2.9 #0.045 @Hi_Thỏ_Khờ
+h āi t óu h ē :2.9 #0.045 @Hi_Thỏ_Khờ
+h āi t òu h é :2.9 #0.045 @Hi_Thỏ_Khờ
+h āi t òu h ē :2.9 #0.045 @Hi_Thỏ_Khờ
+h āi t ǒu h é :2.9 #0.045 @Hi_Thỏ_Khờ
+h āi t ou h ē :2.9 #0.045 @Hi_Thỏ_Khờ
+h āi t ou h é :2.9 #0.045 @Hi_Thỏ_Khờ
+h āi t ōu h é :2.9 #0.045 @Hi_Thỏ_Khờ
+h āi t ō h ē :2.9 #0.045 @Hi_Thỏ_Khờ
+h āi t ǎo k ě :2.9 #0.045 @Hi_Thỏ_Khờ
+h āi t ào k ě :2.9 #0.045 @Hi_Thỏ_Khờ
+h āi t uǒ k ě :2.9 #0.045 @Hi_Thỏ_Khờ
+h āi t uō h é :2.9 #0.045 @Hi_Thỏ_Khờ
+h āi k òu h ē :2.9 #0.045 @Hi_Thỏ_Khờ
+h āi k óu h é :2.9 #0.045 @Hi_Thỏ_Khờ
+h āi k ǎo h é :2.9 #0.045 @Hi_Thỏ_Khờ
+h āi d ǎo h ē :2.9 #0.045 @Hi_Thỏ_Khờ
+h āi d óu h é :2.9 #0.045 @Hi_Thỏ_Khờ
+h ǎi t ào h é :2.9 #0.045 @Hi_Thỏ_Khờ
+h ǎi t ào h ē :2.9 #0.045 @Hi_Thỏ_Khờ
+h ǎi t ǎo h é :2.9 #0.045 @Hi_Thỏ_Khờ
+h ǎi t óu h é :2.9 #0.045 @Hi_Thỏ_Khờ
+h ái t ǎo h é :2.9 #0.045 @Hi_Thỏ_Khờ
+h ái t ǎo h ē :2.9 #0.045 @Hi_Thỏ_Khờ
+h ái t óu h é :2.9 #0.045 @Hi_Thỏ_Khờ
+h ài t ào h é :2.9 #0.045 @Hi_Thỏ_Khờ
+h ài t óu h é :2.9 #0.045 @Hi_Thỏ_Khờ
+āi t óu h é :2.9 #0.045 @Hi_Thỏ_Khờ
+āi t ǎo h ē :2.9 #0.045 @Hi_Thỏ_Khờ
+āi t ǎo h é :2.9 #0.045 @Hi_Thỏ_Khờ
 h ǎo h ē ēi :2.9 #0.045 @Thỏ_Khờ_ơi
 h ǎo h é ēi :2.9 #0.045 @Thỏ_Khờ_ơi
 h ǎo k è ēi :2.9 #0.045 @Thỏ_Khờ_ơi
@@ -309,10 +346,235 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
         var wifiHighPerfLocked: Boolean = false
             private set
 
+        // Bộ lọc thông cao Butterworth bậc 2 (fc = 200Hz @ 16kHz, Q = 0.7071):
+        // Triệt tiêu mạnh tiếng ồn quạt/máy lạnh/ù bàn 50–150Hz (-12..-24dB) mà giữ nguyên 100% băng giọng người 300–7000Hz!
+        class BiquadHpf200 {
+            private var x1 = 0f
+            private var x2 = 0f
+            private var y1 = 0f
+            private var y2 = 0f
+            private var initialized = false
+
+            fun process(x: Float): Float {
+                if (!initialized) {
+                    x1 = x
+                    x2 = x
+                    y1 = 0f
+                    y2 = 0f
+                    initialized = true
+                    return 0f
+                }
+                val y = 0.94597686f * x - 1.89195371f * x1 + 0.94597686f * x2 +
+                    1.88903308f * y1 - 0.89487435f * y2
+                x2 = x1
+                x1 = x
+                y2 = y1
+                y1 = y
+                return y
+            }
+        }
+
+        data class LearnWakeResult(
+            val ok: Boolean,
+            val learned: Boolean,
+            val tokens: String,
+            val addedLine: String,
+            val peak: Int,
+            val meanAbs: Int,
+            val message: String
+        )
+
+        @SuppressLint("MissingPermission")
+        fun learnWakeVoiceSync(
+            context: Context,
+            label: String = "Hi_Thỏ_Khờ",
+            durationMs: Int = 3200,
+            playBeep: Boolean = true,
+            saveToKeywords: Boolean = true,
+            onReadyToRecord: (() -> Unit)? = null
+        ): LearnWakeResult {
+            val appCtx = context.applicationContext
+            val modelDir = File(appCtx.filesDir, "mina_kws")
+            val enc = File(modelDir, "encoder.int8.onnx")
+            val dec = File(modelDir, "decoder.onnx")
+            val joi = File(modelDir, "joiner.int8.onnx")
+            val tok = File(modelDir, "tokens.txt")
+            if (!enc.exists() || !dec.exists() || !joi.exists() || !tok.exists()) {
+                return LearnWakeResult(false, false, "", "", 0, 0, "Model KWS chưa sẵn sàng")
+            }
+
+            // 1. Tạm nhường Mic của MinaBridgeService
+            val yieldIntent = Intent(appCtx, MinaBridgeService::class.java)
+                .setAction(ACTION_YIELD_30S)
+                .putExtra("yield_ms", 15_000L)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) appCtx.startForegroundService(yieldIntent)
+                else appCtx.startService(yieldIntent)
+            } catch (_: Throwable) {}
+            Thread.sleep(450)
+
+            // 2. Phát bíp báo hiệu sẵn sàng thu âm trước khi mở AudioRecord
+            if (playBeep) {
+                try {
+                    val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 85)
+                    tg.startTone(ToneGenerator.TONE_PROP_BEEP, 90)
+                    Thread.sleep(260)
+                    tg.release()
+                } catch (_: Throwable) {}
+            }
+
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val gainX10 = prefs.getInt(KEY_SW_GAIN_X10, 25).coerceIn(5, 120)
+            val sampleRate = 16000
+            val ms = durationMs.coerceIn(1200, 6000)
+            val totalMono = (sampleRate * ms) / 1000
+            val monoOut = ShortArray(totalMono)
+            val minBuf = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT)
+            val bufSize = (minBuf * 8).coerceAtLeast(131072)
+
+            var rec: AudioRecord? = null
+            var written = 0
+            var peak = 0
+            var sumAbs = 0L
+            try {
+                rec = AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
+                    sampleRate,
+                    AudioFormat.CHANNEL_IN_STEREO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    bufSize
+                )
+                if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                    return LearnWakeResult(false, false, "", "", 0, 0, "Không mở được Micro ghi âm")
+                }
+                rec.startRecording()
+                onReadyToRecord?.invoke()
+
+                val readBuf = ShortArray(1920)
+                val hpf200 = BiquadHpf200()
+                while (written < totalMono) {
+                    val n = rec.read(readBuf, 0, readBuf.size)
+                    if (n <= 0) break
+                    val mc = (n / 2).coerceAtMost(totalMono - written)
+                    for (i in 0 until mc) {
+                        val raw = readBuf[i * 2 + 1].toFloat() // right_ADC3
+                        val yf = hpf200.process(raw)
+                        val boosted = ((yf * gainX10) / 10f).toInt().coerceIn(-32768, 32767)
+                        monoOut[written + i] = boosted.toShort()
+                        val av = abs(boosted)
+                        sumAbs += av
+                        if (av > peak) peak = av
+                    }
+                    written += mc
+                }
+            } catch (t: Throwable) {
+                return LearnWakeResult(false, false, "", "", peak, 0, "Lỗi ghi âm: ${t.message}")
+            } finally {
+                try { rec?.stop() } catch (_: Throwable) {}
+                try { rec?.release() } catch (_: Throwable) {}
+            }
+
+            val meanAbs = if (written > 0) (sumAbs / written).toInt() else 0
+            val phones = MinaKwsNative.nativeDecodePhonemes(
+                enc.absolutePath,
+                dec.absolutePath,
+                joi.absolutePath,
+                tok.absolutePath,
+                monoOut,
+                written
+            ).trim()
+
+            var addedLine = ""
+            var learned = false
+            val msg: String
+            if (saveToKeywords && phones.split(Regex("\\s+")).count { it.isNotBlank() } >= 2) {
+                val saved = appendCustomWakeKeyword(appCtx, phones, label)
+                if (saved != null) {
+                    addedLine = saved
+                    learned = true
+                    msg = "Đã học giọng của chị Mina: [$phones]"
+                    if (playBeep) {
+                        try {
+                            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 85)
+                            tg.startTone(ToneGenerator.TONE_PROP_ACK, 120)
+                            Thread.sleep(220)
+                            tg.release()
+                        } catch (_: Throwable) {}
+                    }
+                } else {
+                    msg = "Chưa đủ âm tiết rõ ràng ([$phones]), hãy nói lại gần & rõ hơn nhé!"
+                }
+            } else if (!saveToKeywords) {
+                msg = if (phones.isNotEmpty()) "Giải mã được: [$phones]" else "Không nghe thấy giọng nói rõ"
+            } else {
+                msg = "Chưa nghe rõ câu gọi (peak=$peak, tokens=[$phones]), hãy bấm lại và nói rõ 'Hi Thỏ Khờ' nhé!"
+            }
+
+            // 3. Khôi phục ngay lắng nghe 24/7 (xóa yield 15s ngay lập tức!)
+            if (prefs.getBoolean(KEY_ENABLED, true)) {
+                val resumeIntent = Intent(appCtx, MinaBridgeService::class.java).setAction(ACTION_START_LISTENING)
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) appCtx.startForegroundService(resumeIntent)
+                    else appCtx.startService(resumeIntent)
+                } catch (_: Throwable) {}
+            }
+            return LearnWakeResult(true, learned, phones, addedLine, peak, meanAbs, msg)
+        }
+
         fun getKeywordsFile(context: Context): File {
             val dir = File(context.filesDir, "mina_kws")
             if (!dir.exists()) dir.mkdirs()
             return File(dir, "keywords.txt")
+        }
+
+        fun getCustomKeywordsFile(context: Context): File {
+            val dir = File(context.filesDir, "mina_kws")
+            if (!dir.exists()) dir.mkdirs()
+            return File(dir, "custom_keywords.txt")
+        }
+
+        fun rebuildKeywordsFile(context: Context): Int {
+            val baseLines = DEFAULT_KEYWORDS_V2.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            val customFile = getCustomKeywordsFile(context)
+            val customLines = if (customFile.exists()) {
+                customFile.readText(Charsets.UTF_8).lines().map { it.trim() }.filter { it.isNotEmpty() }
+            } else {
+                emptyList()
+            }
+            val merged = LinkedHashSet<String>()
+            merged.addAll(baseLines)
+            merged.addAll(customLines)
+            val kwFile = getKeywordsFile(context)
+            kwFile.writeText(merged.joinToString("\n") + "\n", Charsets.UTF_8)
+            return merged.size
+        }
+
+        fun appendCustomWakeKeyword(context: Context, rawTokens: String, label: String = "Hi_Thỏ_Khờ"): String? {
+            val cleanTokens = rawTokens.trim().replace(Regex("\\s+"), " ")
+            val parts = cleanTokens.split(" ").filter { it.isNotBlank() }
+            if (parts.size < 2) return null
+            val cleanLabel = label.trim().removePrefix("@").ifBlank { "Hi_Thỏ_Khờ" }
+            val score = if (parts.size >= 4) "3.0" else "2.9"
+            val threshold = if (parts.size >= 4) "0.038" else "0.045"
+            val line = "$cleanTokens :$score #$threshold @$cleanLabel"
+            val customFile = getCustomKeywordsFile(context)
+            val existing = if (customFile.exists()) {
+                customFile.readText(Charsets.UTF_8).lines().map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
+            } else {
+                mutableListOf()
+            }
+            if (existing.none { it.startsWith("$cleanTokens ") }) {
+                existing.add(line)
+                customFile.writeText(existing.joinToString("\n") + "\n", Charsets.UTF_8)
+            }
+            rebuildKeywordsFile(context)
+            val reload = Intent(context, MinaBridgeService::class.java).setAction(ACTION_RELOAD_CONFIG)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(reload)
+                else context.startService(reload)
+            } catch (_: Throwable) {}
+            Log.i(TAG, "Learned custom wake keyword: $line")
+            return line
         }
     }
 
@@ -496,10 +758,12 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
             ACTION_START_LISTENING -> {
                 prefs.edit().putBoolean(KEY_ENABLED, true).apply()
                 forceYieldUntilMs = 0L
+                activeQueueLock?.let { lk -> synchronized(lk) { lk.notifyAll() } }
                 startWorkerIfNeeded()
             }
             ACTION_RELOAD_CONFIG -> {
                 reloadRequested.set(true)
+                activeQueueLock?.let { lk -> synchronized(lk) { lk.notifyAll() } }
                 if (prefs.getBoolean(KEY_ENABLED, true)) {
                     startWorkerIfNeeded()
                 }
@@ -1329,15 +1593,15 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
         val savedVer = prefs.getInt(KEY_KW_SCHEMA_VER, 0)
         val kwFile = File(modelDir, "keywords.txt")
         if (!kwFile.exists() || kwFile.length() == 0L || savedVer < CURRENT_KW_SCHEMA_VERSION) {
-            kwFile.writeText(DEFAULT_KEYWORDS_V2, Charsets.UTF_8)
+            val totalLines = rebuildKeywordsFile(applicationContext)
             prefs.edit()
                 .putInt(KEY_KW_SCHEMA_VER, CURRENT_KW_SCHEMA_VERSION)
                 .putInt(KEY_MIC_ROUTE, 2)
-                .putInt(KEY_SW_GAIN_X10, 15)
-                .putFloat(KEY_SCORE, 2.6f)
-                .putFloat(KEY_THRESHOLD, 0.065f)
+                .putInt(KEY_SW_GAIN_X10, 25)
+                .putFloat(KEY_SCORE, 2.8f)
+                .putFloat(KEY_THRESHOLD, 0.050f)
                 .apply()
-            Log.i(TAG, "Upgraded keywords/audio schema to v$CURRENT_KW_SCHEMA_VERSION (Hi Tho Kho calibrated + right_ADC3 + 1.5x linear gain + low-threshold room VAD)")
+            Log.i(TAG, "Upgraded keywords/audio schema to v$CURRENT_KW_SCHEMA_VERSION ($totalLines lines, right_ADC3 + 200Hz Butterworth HPF + 2.5x gain)")
         }
         return modelDir
     }
@@ -1425,14 +1689,9 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                 rec.release()
                 return Triple(null, null, null)
             }
-            var aec: AcousticEchoCanceler? = null
+            // Không gắn AcousticEchoCanceler khi đang ở màn hình ngủ im lặng vì AEC trên MT8167S có thể làm méo/suy hao giọng người từ xa!
+            val aec: AcousticEchoCanceler? = null
             var ns: NoiseSuppressor? = null
-            try {
-                if (AcousticEchoCanceler.isAvailable()) {
-                    aec = AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true }
-                }
-            } catch (_: Throwable) {
-            }
             try {
                 if (NoiseSuppressor.isAvailable()) {
                     ns = NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true }
@@ -1556,10 +1815,8 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                 val monoFrame = ShortArray(960)
                 var silentFrames = 0
                 var exactZeroFrames = 0
-                var hpfPrevX = 0f
-                var hpfPrevY = 0f
-                var hpfInitialized = false
-                // Cổng ngủ thích ứng theo nền ồn phòng (Adaptive Noise-Floor Gate) + Bộ đệm 300ms pre-roll
+                val hpf200 = BiquadHpf200()
+                // Cổng ngủ thích ứng theo nền ồn phòng (Adaptive Noise-Floor Gate) + Bộ đệm 480ms pre-roll
                 // Giúp phòng yên tĩnh hạ CPU giải mã ONNX xuống ~1-2% mà vẫn giữ trọn âm tiết đầu ("Hi" / "Thỏ").
                 var noiseFloor = 0f
                 var framesSeen = 0
@@ -1630,19 +1887,11 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                         exactZeroFrames = 0
                     }
 
-                    // Bộ lọc thông cao bậc 1 (DC-Blocker HPF fc ~ 13Hz) triệt tiêu hoàn toàn lệch áp DC & ù nguồn 50Hz trên codec MT8167S
-                    if (!hpfInitialized) {
-                        hpfPrevX = monoFrame[0].toFloat()
-                        hpfPrevY = 0f
-                        hpfInitialized = true
-                    }
+                    // Bộ lọc thông cao Butterworth bậc 2 (fc = 200Hz) diệt tiếng ồn quạt/máy lạnh/ù 50-150Hz, giữ trọn giọng nói 300-7000Hz!
                     var boostedMax = 0
                     var sumAbs = 0L
                     for (i in 0 until monoCount) {
-                        val xf = monoFrame[i].toFloat()
-                        val yf = (xf - hpfPrevX) + 0.995f * hpfPrevY
-                        hpfPrevX = xf
-                        hpfPrevY = yf
+                        val yf = hpf200.process(monoFrame[i].toFloat())
                         val boosted = ((yf * gainX10) / 10f).toInt()
                         val clamped = boosted.coerceIn(-32768, 32767)
                         monoFrame[i] = clamped.toShort()
@@ -1655,30 +1904,32 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                     val meanAbs = sumAbs.toFloat() / monoCount.coerceAtLeast(1)
                     framesSeen++
                     if (gateOpen) gateOpenFrames++ else gateOpenFrames = 0
-                    if (noiseFloor <= 0f) {
-                        noiseFloor = meanAbs.coerceIn(20f, 2200f)
-                    } else if (!gateOpen || framesSeen <= 20) {
-                        // Học nền ồn phòng êm dịu khi cổng đang ngủ; KHÔNG để tiếng nói ngắn làm phồng noiseFloor
-                        if (meanAbs <= noiseFloor * 1.25f + 20f) {
-                            noiseFloor = (noiseFloor * 0.90f + meanAbs * 0.10f).coerceIn(20f, 2500f)
+                    // Bỏ qua 8 frame đầu (~480ms) chờ pre-amp MT8167S ổn định mức khuếch đại để không bị đóng băng noiseFloor quá thấp!
+                    if (framesSeen <= 8) {
+                        noiseFloor = meanAbs.coerceIn(40f, 3500f)
+                    } else if (noiseFloor <= 0f || framesSeen <= 25) {
+                        noiseFloor = (noiseFloor * 0.75f + meanAbs * 0.25f).coerceIn(40f, 3500f)
+                    } else if (!gateOpen) {
+                        if (meanAbs <= noiseFloor * 1.35f + 30f) {
+                            noiseFloor = (noiseFloor * 0.88f + meanAbs * 0.12f).coerceIn(40f, 3500f)
                         } else {
-                            noiseFloor = (noiseFloor * 0.998f + meanAbs * 0.002f).coerceIn(20f, 2500f)
+                            noiseFloor = (noiseFloor * 0.996f + meanAbs * 0.004f).coerceIn(40f, 3500f)
                         }
                     } else if (meanAbs < noiseFloor) {
-                        noiseFloor = (noiseFloor * 0.92f + meanAbs * 0.08f).coerceIn(20f, 2500f)
-                    } else if (gateOpenFrames > 55 && meanAbs < noiseFloor * 1.8f + 120f) {
-                        // Nếu quạt/máy lạnh tăng ổn định > 3.3s -> thích nghi nhẹ để cổng đóng nghỉ CPU
-                        noiseFloor = (noiseFloor * 0.985f + meanAbs * 0.015f).coerceIn(20f, 2500f)
+                        noiseFloor = (noiseFloor * 0.90f + meanAbs * 0.10f).coerceIn(40f, 3500f)
+                    } else if (gateOpenFrames > 42 && meanAbs < noiseFloor * 3.5f + 300f) {
+                        // Nếu độ ồn phòng (quạt/máy lạnh) tăng ổn định > 2.5s -> thích nghi mượt để cổng đóng nghỉ & reset Sherpa-ONNX sạch!
+                        noiseFloor = (noiseFloor * 0.95f + meanAbs * 0.05f).coerceIn(40f, 3500f)
                     }
                     lastNoiseFloor = noiseFloor.toInt()
 
-                    // Ngưỡng mở cổng nhạy giọng người thật từ xa 1–3m trong phòng có máy lạnh/quạt ồn
-                    val openThresh = (noiseFloor * 1.18f + 35f).coerceAtLeast(80f)
-                    val keepThresh = (noiseFloor * 1.06f + 20f).coerceAtLeast(55f)
+                    // Ngưỡng mở cổng nhạy giọng người thật từ xa 1–3m mà vẫn đóng sạch khi phòng im lặng/quạt đều
+                    val openThresh = (noiseFloor * 1.28f + 50f).coerceAtLeast(95f)
+                    val keepThresh = (noiseFloor * 1.12f + 28f).coerceAtLeast(65f)
                     val speechNow = if (gateOpen) {
-                        (meanAbs > keepThresh) || (boostedMax > noiseFloor * 3.0f + 500f)
+                        (meanAbs > keepThresh) || (boostedMax > noiseFloor * 4.2f + 650f)
                     } else {
-                        (meanAbs > openThresh) || (boostedMax > noiseFloor * 3.8f + 700f)
+                        (meanAbs > openThresh) || (boostedMax > noiseFloor * 5.0f + 850f)
                     }
 
                     if (!gateOpen) {

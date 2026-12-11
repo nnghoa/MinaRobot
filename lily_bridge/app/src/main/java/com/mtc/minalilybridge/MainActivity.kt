@@ -594,9 +594,45 @@ class MainActivity : Activity() {
         }
         root.addView(cbEnableKws)
 
+        val btnLearnVoice = Button(this).apply {
+            text = "🎙️ Học giọng thật của chị Mina (nói \"Hi Thỏ Khờ\" trong 3s)"
+            textSize = 10f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = roundedBg(Color.parseColor("#0284C7"), Color.parseColor("#38BDF8"), radiusDp = 6)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setOnClickListener {
+                isEnabled = false
+                text = "🎙️ Sau tiếng bíp hãy nói rõ: \"Hi Thỏ Khờ\"..."
+                Thread({
+                    val r = MinaBridgeService.learnWakeVoiceSync(
+                        context = applicationContext,
+                        label = "Hi_Thỏ_Khờ",
+                        durationMs = 3200,
+                        playBeep = true,
+                        saveToKeywords = true
+                    )
+                    runOnUiThread {
+                        isEnabled = true
+                        text = "🎙️ Học giọng thật của chị Mina (nói \"Hi Thỏ Khờ\" trong 3s)"
+                        Toast.makeText(
+                            this@MainActivity,
+                            if (r.learned) "✅ ${r.message}" else "⚠️ ${r.message}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        refreshStatusViews()
+                    }
+                }, "MainLearnWake").start()
+            }
+        }
+        root.addView(btnLearnVoice, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(6)
+            bottomMargin = dp(4)
+        })
+
         // 6. Chân trang địa chỉ MCP gắn vào Lily
         val tvMcpInfo = TextView(this).apply {
-            text = "Link MCP gắn vào Lily v1.3.4 (🐰 Thỏ Khờ của chị Mina kute dễ thương xinh đẹp):\n" +
+            text = "Link MCP gắn vào Lily v1.3.5 (🐰 Thỏ Khờ của chị Mina kute dễ thương xinh đẹp):\n" +
                 "• Đổi giọng VIP Mỏ Hỗn: http://127.0.0.1:${MinaLocalMcpServer.PORT}/vip/mo_hon\n" +
                 "• Quay về Thỏ Khờ: http://127.0.0.1:${MinaLocalMcpServer.PORT}/vip/tho_kho\n" +
                 "• Nhân vật & 18 Gia sư: http://127.0.0.1:${MinaLocalMcpServer.PORT}/tutor\n" +

@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -45,8 +46,12 @@ class LilyHomeActivity : Activity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var inSleepMode = false
+    private var learningVoice = false
     private var tvClock: TextView? = null
     private var tvZzz: TextView? = null
+    private var tvHint: TextView? = null
+    private var tvEyes: TextView? = null
+    private var btnLearnVoice: TextView? = null
     private var zzzFrame = 0
 
     private val sleepTickRunnable = object : Runnable {
@@ -117,6 +122,7 @@ class LilyHomeActivity : Activity() {
             isClickable = true
             isFocusable = true
             setOnClickListener {
+                if (learningVoice) return@setOnClickListener
                 Log.i(TAG, "User tapped Thỏ Khờ Sleep Face -> waking Lily VIP now")
                 wakeLilyFromSleepFace()
             }
@@ -140,17 +146,18 @@ class LilyHomeActivity : Activity() {
 
         val eyesView = TextView(this).apply {
             text = "︶      ︶"
-            textSize = 38f
+            textSize = 36f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#38BDF8"))
             gravity = Gravity.CENTER
-            setPadding(0, 4, 0, 6)
+            setPadding(0, 2, 0, 4)
         }
+        tvEyes = eyesView
         root.addView(eyesView)
 
         val clockView = TextView(this).apply {
             text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-            textSize = 16f
+            textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#94A3B8"))
             gravity = Gravity.CENTER
@@ -159,13 +166,44 @@ class LilyHomeActivity : Activity() {
         root.addView(clockView)
 
         val hintView = TextView(this).apply {
-            text = "🐰 Thỏ Khờ của chị Mina • Nói \"Hi Thỏ Khờ\" hoặc chạm để trò chuyện"
-            textSize = 9.5f
+            text = "🐰 Thỏ Khờ của chị Mina • Nói \"Hi Thỏ Khờ\" hoặc chạm mắt"
+            textSize = 9f
             setTextColor(Color.parseColor("#64748B"))
             gravity = Gravity.CENTER
-            setPadding(0, 10, 0, 0)
+            setPadding(0, 6, 0, 6)
         }
+        tvHint = hintView
         root.addView(hintView)
+
+        val bottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val learnBtn = TextView(this).apply {
+            text = "🎙️ Học giọng gọi"
+            textSize = 9.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#38BDF8"))
+            setPadding(10, 4, 10, 4)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 12f
+                setColor(Color.parseColor("#0F172A"))
+                setStroke(1, Color.parseColor("#0284C7"))
+            }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                startVoiceLearningOnSleepFace()
+            }
+        }
+        btnLearnVoice = learnBtn
+        bottomBar.addView(learnBtn)
+        root.addView(bottomBar)
 
         setContentView(root)
         handler.post(sleepTickRunnable)
@@ -198,6 +236,49 @@ class LilyHomeActivity : Activity() {
         } catch (e: Throwable) {
             Log.w(TAG, "SleepFace($label) kill warning: ${e.message}")
         }
+    }
+
+    private fun startVoiceLearningOnSleepFace() {
+        if (learningVoice || !inSleepMode) return
+        learningVoice = true
+        tvEyes?.text = "◉      ◉"
+        tvEyes?.setTextColor(Color.parseColor("#22C55E"))
+        tvHint?.text = "🎙️ Sau tiếng bíp hãy nói rõ: \"Hi Thỏ Khờ\" (3 giây)..."
+        tvHint?.setTextColor(Color.parseColor("#FDE047"))
+        btnLearnVoice?.text = "⏳ Đang nghe giọng..."
+        Thread({
+            val res = MinaBridgeService.learnWakeVoiceSync(
+                context = applicationContext,
+                label = "Hi_Thỏ_Khờ",
+                durationMs = 3200,
+                playBeep = true,
+                saveToKeywords = true
+            )
+            handler.post {
+                if (isFinishing || !inSleepMode) return@post
+                if (res.learned) {
+                    tvEyes?.text = "^      ^"
+                    tvEyes?.setTextColor(Color.parseColor("#4ADE80"))
+                    tvHint?.text = "✅ Đã học giọng! (${res.tokens}) — Thử gọi \"Hi Thỏ Khờ\" nhé!"
+                    tvHint?.setTextColor(Color.parseColor("#4ADE80"))
+                } else {
+                    tvEyes?.text = "︶      ︶"
+                    tvEyes?.setTextColor(Color.parseColor("#F59E0B"))
+                    tvHint?.text = "⚠️ ${res.message}"
+                    tvHint?.setTextColor(Color.parseColor("#FBBF24"))
+                }
+                btnLearnVoice?.text = "🎙️ Học giọng gọi"
+                handler.postDelayed({
+                    learningVoice = false
+                    if (!isFinishing && inSleepMode) {
+                        tvEyes?.text = "︶      ︶"
+                        tvEyes?.setTextColor(Color.parseColor("#38BDF8"))
+                        tvHint?.text = "🐰 Thỏ Khờ của chị Mina • Nói \"Hi Thỏ Khờ\" hoặc chạm mắt"
+                        tvHint?.setTextColor(Color.parseColor("#64748B"))
+                    }
+                }, 4000L)
+            }
+        }, "SleepFaceLearnWake").start()
     }
 
     private fun wakeLilyFromSleepFace() {

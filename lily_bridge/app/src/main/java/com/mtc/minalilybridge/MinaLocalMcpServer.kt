@@ -261,6 +261,11 @@ class MinaLocalMcpServer(
                         writeHttpResponse(out, 200, "application/json; charset=utf-8", res.toString(2))
                         return
                     }
+                    "/learn_wake" -> {
+                        val res = handleLearnWake(q)
+                        writeHttpResponse(out, 200, "application/json; charset=utf-8", res.toString(2))
+                        return
+                    }
                     "/keywords" -> {
                         val f = MinaBridgeService.getKeywordsFile(appContext)
                         val txt = if (f.exists()) f.readText(StandardCharsets.UTF_8) else ""
@@ -281,7 +286,7 @@ class MinaLocalMcpServer(
                         val info = JSONObject()
                             .put("status", "ok")
                             .put("service", "MinaLilyBridge")
-                            .put("version", "1.3.4")
+                            .put("version", "1.3.5")
                             .put("robotName", MinaTutorCatalog.ROBOT_NAME)
                             .put("ownerName", MinaTutorCatalog.OWNER_NAME)
                             .put("mcpEndpoint", "http://127.0.0.1:$PORT/mcp")
@@ -1044,7 +1049,7 @@ class MinaLocalMcpServer(
 
     private fun resumeBridgeMicIfEnabled() {
         val prefs = appContext.getSharedPreferences(MinaBridgeService.PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(MinaBridgeService.KEY_ENABLED, false)) {
+        if (prefs.getBoolean(MinaBridgeService.KEY_ENABLED, true)) {
             val svc = Intent(appContext, MinaBridgeService::class.java).setAction(MinaBridgeService.ACTION_START_LISTENING)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 appContext.startForegroundService(svc)
@@ -1360,94 +1365,58 @@ class MinaLocalMcpServer(
     }
 
     @SuppressLint("MissingPermission")
+    private fun handleLearnWake(q: Map<String, String>): JSONObject {
+        val label = q["label"]?.trim()?.ifBlank { "Hi_Thỏ_Khờ" } ?: "Hi_Thỏ_Khờ"
+        val ms = (q["ms"]?.toIntOrNull() ?: 3200).coerceIn(1500, 6000)
+        val playBeep = (q["beep"] ?: "1") != "0"
+        val playPath = q["play"]?.trim() ?: ""
+        val vol = (q["vol"]?.toFloatOrNull() ?: 1.0f).coerceIn(0.1f, 1.0f)
+        val r = MinaBridgeService.learnWakeVoiceSync(
+            context = appContext,
+            label = label,
+            durationMs = ms,
+            playBeep = playBeep,
+            saveToKeywords = true,
+            onReadyToRecord = {
+                if (playPath.isNotBlank() && java.io.File(playPath).exists()) {
+                    handlePlayLocal(mapOf("path" to playPath, "vol" to vol.toString(), "stream" to "alarm"))
+                }
+            }
+        )
+        return JSONObject()
+            .put("ok", r.ok)
+            .put("learned", r.learned)
+            .put("tokens", r.tokens)
+            .put("addedLine", r.addedLine)
+            .put("peak", r.peak)
+            .put("meanAbs", r.meanAbs)
+            .put("message", r.message)
+    }
+
+    @SuppressLint("MissingPermission")
     private fun handleDecodePhonemes(q: Map<String, String>): JSONObject {
         val playPath = q["play"]?.trim() ?: ""
         val vol = (q["vol"]?.toFloatOrNull() ?: 1.0f).coerceIn(0.1f, 1.0f)
         val ms = (q["ms"]?.toIntOrNull() ?: 2600).coerceIn(800, 6000)
-        val res = JSONObject().put("play", playPath).put("ms", ms)
-        val modelDir = java.io.File(appContext.filesDir, "mina_kws")
-        val enc = java.io.File(modelDir, "encoder.int8.onnx")
-        val dec = java.io.File(modelDir, "decoder.onnx")
-        val joi = java.io.File(modelDir, "joiner.int8.onnx")
-        val tok = java.io.File(modelDir, "tokens.txt")
-        if (!enc.exists() || !dec.exists() || !joi.exists() || !tok.exists()) {
-            return res.put("ok", false).put("error", "KWS models not extracted")
-        }
-
-        // Tạm nhường Mic của Bridge để đo trực tiếp kênh right_ADC3 (route=2)
-        val yieldIntent = Intent(appContext, MinaBridgeService::class.java).setAction(MinaBridgeService.ACTION_YIELD_30S)
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) appContext.startForegroundService(yieldIntent)
-            else appContext.startService(yieldIntent)
-        } catch (_: Throwable) {}
-        Thread.sleep(450)
-
-        val sampleRate = 16000
-        val totalMono = (sampleRate * ms) / 1000
-        val monoOut = ShortArray(totalMono)
-        val minBuf = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT)
-        val bufSize = (minBuf * 8).coerceAtLeast(131072)
-        val rec = AudioRecord(
-            MediaRecorder.AudioSource.MIC,
-            sampleRate,
-            AudioFormat.CHANNEL_IN_STEREO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            bufSize
-        )
-        if (rec.state != AudioRecord.STATE_INITIALIZED) {
-            rec.release()
-            return res.put("ok", false).put("error", "AudioRecord init failed")
-        }
-
-        var written = 0
-        var peak = 0
-        var sumAbs = 0L
-        try {
-            rec.startRecording()
-            if (playPath.isNotBlank() && java.io.File(playPath).exists()) {
-                handlePlayLocal(mapOf("path" to playPath, "vol" to vol.toString(), "stream" to "alarm"))
-            }
-            val readBuf = ShortArray(1920)
-            var hpfX = 0f
-            var hpfY = 0f
-            var hpfInit = false
-            while (written < totalMono) {
-                val n = rec.read(readBuf, 0, readBuf.size)
-                if (n <= 0) break
-                val mc = (n / 2).coerceAtMost(totalMono - written)
-                for (i in 0 until mc) {
-                    val raw = readBuf[i * 2 + 1].toFloat() // right_ADC3
-                    if (!hpfInit) { hpfX = raw; hpfY = 0f; hpfInit = true }
-                    val yf = (raw - hpfX) + 0.995f * hpfY
-                    hpfX = raw
-                    hpfY = yf
-                    val c = yf.toInt().coerceIn(-32768, 32767)
-                    monoOut[written + i] = c.toShort()
-                    val av = abs(c)
-                    sumAbs += av
-                    if (av > peak) peak = av
+        val r = MinaBridgeService.learnWakeVoiceSync(
+            context = appContext,
+            label = "Hi_Thỏ_Khờ",
+            durationMs = ms,
+            playBeep = false,
+            saveToKeywords = false,
+            onReadyToRecord = {
+                if (playPath.isNotBlank() && java.io.File(playPath).exists()) {
+                    handlePlayLocal(mapOf("path" to playPath, "vol" to vol.toString(), "stream" to "alarm"))
                 }
-                written += mc
             }
-        } finally {
-            try { rec.stop() } catch (_: Throwable) {}
-            try { rec.release() } catch (_: Throwable) {}
-        }
-
-        val phones = MinaKwsNative.nativeDecodePhonemes(
-            enc.absolutePath,
-            dec.absolutePath,
-            joi.absolutePath,
-            tok.absolutePath,
-            monoOut,
-            written
         )
-        return res
-            .put("ok", true)
-            .put("samples", written)
-            .put("peak", peak)
-            .put("meanAbs", if (written > 0) (sumAbs / written) else 0L)
-            .put("tokens", phones)
+        return JSONObject()
+            .put("play", playPath)
+            .put("ms", ms)
+            .put("ok", r.ok)
+            .put("peak", r.peak)
+            .put("meanAbs", r.meanAbs)
+            .put("tokens", r.tokens)
     }
 
     private fun writeBinaryResponse(out: OutputStream, code: Int, contentType: String, bytes: ByteArray) {
