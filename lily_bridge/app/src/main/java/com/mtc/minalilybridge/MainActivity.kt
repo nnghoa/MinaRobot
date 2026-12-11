@@ -310,9 +310,9 @@ class MainActivity : Activity() {
             }
         )
 
-        // 2b. Kho Nhạc Nền (giữ nguyên khuôn mặt Lily, KHÔNG mở YouTube)
+        // 2b. Kho Nhạc Nền 16 thể loại (giữ nguyên khuôn mặt Lily, KHÔNG mở YouTube)
         val tvMusicHeader = TextView(this).apply {
-            text = "Kho Nhạc Nền (phát thẳng loa, KHÔNG mở YouTube):"
+            text = "Kho Nhạc Nền 16 thể loại (2.000+ bài & 19 đài 24/7, KHÔNG mở YouTube):"
             textSize = 10.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#00F5A0"))
@@ -338,39 +338,45 @@ class MainActivity : Activity() {
             }
         }
 
-        val musicRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val row1Cats = listOf("thieu_nhi", "bolero", "nhac_tre", "nhac_trinh")
-        for ((i, cid) in row1Cats.withIndex()) {
-            val cat = MinaMusicLibrary.categoryById(cid) ?: continue
-            musicRow1.addView(
-                musicBtn(cat.shortName, cat.colorHex) {
-                    sendServiceAction(MinaBridgeService.ACTION_MUSIC_CMD, musicAction = "play_cat", category = cat.id)
-                },
-                LinearLayout.LayoutParams(0, dp(28), 1f).apply { if (i < row1Cats.size - 1) rightMargin = dp(4) }
-            )
-        }
-        root.addView(
-            musicRow1,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(4)
+        val musicRows = listOf(
+            listOf("bolero", "nhac_tre", "nhac_remix", "nhac_trinh"),
+            listOf("khong_loi", "lofi_chill", "que_huong", "nhac_do"),
+            listOf("au_my", "nhac_hoa", "nhac_han", "thieu_nhi"),
+            listOf("ru_ngu", "nhac_thien", "co_tich", "radio_vn")
+        )
+        for (rowIds in musicRows) {
+            val mRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for ((i, cid) in rowIds.withIndex()) {
+                val cat = MinaMusicLibrary.categoryById(cid) ?: continue
+                mRow.addView(
+                    musicBtn(cat.shortName, cat.colorHex) {
+                        sendServiceAction(MinaBridgeService.ACTION_MUSIC_CMD, musicAction = "play_cat", category = cat.id)
+                    },
+                    LinearLayout.LayoutParams(0, dp(27), 1f).apply { if (i < rowIds.size - 1) rightMargin = dp(3) }
+                )
             }
-        )
-
-        val musicRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val row2Items = listOf(
-            Triple("Không lời", "#38BDF8") { sendServiceAction(MinaBridgeService.ACTION_MUSIC_CMD, musicAction = "play_cat", category = "khong_loi") },
-            Triple("Ru ngủ", "#6366F1") { sendServiceAction(MinaBridgeService.ACTION_MUSIC_CMD, musicAction = "play_cat", category = "ru_ngu") },
-            Triple("Cổ tích", "#A855F7") { sendServiceAction(MinaBridgeService.ACTION_MUSIC_CMD, musicAction = "play_cat", category = "co_tich") },
-            Triple("⏭ Tiếp", "#0EA5E9") { sendServiceAction(MinaBridgeService.ACTION_MUSIC_CMD, musicAction = "next") },
-            Triple("⏹ Tắt", "#EF4444") { sendServiceAction(MinaBridgeService.ACTION_MUSIC_CMD, musicAction = "stop") }
-        )
-        for ((i, itm) in row2Items.withIndex()) {
-            musicRow2.addView(
-                musicBtn(itm.first, itm.second, itm.third),
-                LinearLayout.LayoutParams(0, dp(28), 1f).apply { if (i < row2Items.size - 1) rightMargin = dp(3) }
+            root.addView(
+                mRow,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(3)
+                }
             )
         }
-        root.addView(musicRow2)
+
+        val musicCtrlRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val ctrlItems = listOf(
+            Triple("⏮ Trước", "#0369A1") { sendServiceAction(MinaBridgeService.ACTION_MUSIC_CMD, musicAction = "previous") },
+            Triple("⏯ Tạm dừng", "#D97706") { sendServiceAction(MinaBridgeService.ACTION_MUSIC_CMD, musicAction = "pause") },
+            Triple("⏭ Bài tiếp", "#0EA5E9") { sendServiceAction(MinaBridgeService.ACTION_MUSIC_CMD, musicAction = "next") },
+            Triple("⏹ Tắt nhạc", "#EF4444") { sendServiceAction(MinaBridgeService.ACTION_MUSIC_CMD, musicAction = "stop") }
+        )
+        for ((i, itm) in ctrlItems.withIndex()) {
+            musicCtrlRow.addView(
+                musicBtn(itm.first, itm.second, itm.third),
+                LinearLayout.LayoutParams(0, dp(27), 1f).apply { if (i < ctrlItems.size - 1) rightMargin = dp(3) }
+            )
+        }
+        root.addView(musicCtrlRow)
 
         // 3. Lưới chọn nhanh 18 Gia sư & Chuyên gia (3 cột x 6 hàng)
         val tvTutorHeader = TextView(this).apply {
@@ -632,7 +638,7 @@ class MainActivity : Activity() {
 
         // 6. Chân trang địa chỉ MCP gắn vào Lily
         val tvMcpInfo = TextView(this).apply {
-            text = "Link MCP gắn vào Lily v1.3.8 (🐰 Thỏ Khờ của chị Mina kute dễ thương xinh đẹp):\n" +
+            text = "Link MCP gắn vào Lily v1.3.9 (🐰 Thỏ Khờ của chị Mina kute dễ thương xinh đẹp):\n" +
                 "• Đổi giọng VIP Mỏ Hỗn: http://127.0.0.1:${MinaLocalMcpServer.PORT}/vip/mo_hon\n" +
                 "• Quay về Thỏ Khờ: http://127.0.0.1:${MinaLocalMcpServer.PORT}/vip/tho_kho\n" +
                 "• Nhân vật & 18 Gia sư: http://127.0.0.1:${MinaLocalMcpServer.PORT}/tutor\n" +

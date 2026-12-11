@@ -22,6 +22,8 @@ import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
 import java.io.InputStreamReader
 import java.io.OutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -216,8 +218,28 @@ class MinaLocalMcpServer(
                 val pathQuery = if (route.startsWith("/music/")) {
                     URLDecoder.decode(route.removePrefix("/music/"), "UTF-8").trim('/')
                 } else ""
+                if (pathQuery == "genres") {
+                    val arr = JSONArray()
+                    for (c in MinaMusicLibrary.categories) {
+                        arr.put(
+                            JSONObject()
+                                .put("id", c.id)
+                                .put("name", c.name)
+                                .put("subtitle", c.subtitle)
+                                .put("liveCount", c.liveStreams.size)
+                                .put("archiveCount", c.archiveIds.size)
+                        )
+                    }
+                    writeHttpResponse(out, 200, "application/json; charset=utf-8", arr.toString(2))
+                    return
+                }
                 val replyText = handleHttpMusicQuery(pathQuery, q, bodyStr)
                 writeHttpResponse(out, 200, "text/plain; charset=utf-8", replyText)
+                return
+            }
+            if (route == "/skill/mina-music.zip") {
+                val zipBytes = buildMinaMusicAgentSkillZip()
+                writeBinaryResponse(out, 200, "application/zip", zipBytes)
                 return
             }
             if (route == "/power" || route.startsWith("/power/")) {
@@ -286,7 +308,7 @@ class MinaLocalMcpServer(
                         val info = JSONObject()
                             .put("status", "ok")
                             .put("service", "MinaLilyBridge")
-                            .put("version", "1.3.8")
+                            .put("version", "1.3.9")
                             .put("robotName", MinaTutorCatalog.ROBOT_NAME)
                             .put("ownerName", MinaTutorCatalog.OWNER_NAME)
                             .put("mcpEndpoint", "http://127.0.0.1:$PORT/mcp")
@@ -312,6 +334,7 @@ class MinaLocalMcpServer(
                             .put("lastHttpRequest", lastHttpRequest)
                             .put("radioPlaying", currentRadioTitle)
                             .put("musicGenre", musicLibrary.currentGenre)
+                            .put("musicGenresCount", MinaMusicLibrary.categories.size)
                             .put("powerDialogReady", MinaPowerAccessibilityService.isConnected())
                             .put("wifiHighPerfLocked", MinaBridgeService.wifiHighPerfLocked)
                             .put("wifiSsid", wInfo?.ssid?.trim('"') ?: "")
@@ -473,8 +496,11 @@ class MinaLocalMcpServer(
     }
 
     private fun handleHttpTutorQuery(pathSlug: String, q: Map<String, String>, bodyStr: String): String {
-        val rawQuery = pathSlug.ifBlank {
+        val explicitRaw = pathSlug.ifBlank {
             extractQueryParam(q, bodyStr, listOf("tutor", "q", "query", "subject", "mon", "name", "id", "text", "prompt", "input"))
+        }
+        val rawQuery = explicitRaw.ifBlank {
+            MinaPowerAccessibilityService.readLatestUserUtterance()
         }
         if (rawQuery.isNotBlank()) {
             val norm = MinaTutorCatalog.normalize(rawQuery)
@@ -499,11 +525,83 @@ class MinaLocalMcpServer(
 
     private fun handleHttpMusicQuery(pathQuery: String, q: Map<String, String>, bodyStr: String): String {
         val cat = q["category"] ?: q["genre"] ?: ""
-        val raw = pathQuery.ifBlank {
+        val explicitRaw = pathQuery.ifBlank {
             extractQueryParam(q, bodyStr, listOf("q", "query", "song", "music", "category", "genre", "action", "cmd", "text", "input"))
         }
+        // Khi Lily gọi Custom MCP HTTP không kèm tham số (?q=...), tự đọc ngay câu nói mới nhất của chị Mina
+        // từ bong bóng chat màu xanh trên giao diện Lily để phát đúng Bolero / Nhạc Trẻ / Remix / Trịnh / tên bài!
+        val raw = explicitRaw.ifBlank {
+            if (cat.isBlank()) MinaPowerAccessibilityService.readLatestUserUtterance() else ""
+        }
+        Log.i(TAG, "Music query resolved: explicit='$explicitRaw', cat='$cat', finalRaw='$raw'")
         // Trả về HTTP tức thì (< 5ms) để Lily không bị timeout 10s khi tải danh sách nhạc từ Archive.org!
         return withPersonaContext(musicLibrary.handleVoiceOrQueryAsync(raw, cat, duckForTtsMs = 2200L))
+    }
+
+    private fun buildMinaMusicAgentSkillZip(): ByteArray {
+        val skillMd = """
+---
+name: mina-music
+description: Play Vietnamese & international background music, radio, and fairy tales directly on Visbot speaker WITHOUT opening YouTube. Use whenever user asks to play music, Bolero, Nhạc vàng, Nhạc trẻ V-Pop, Remix, Nhạc Trịnh, Không lời, Piano, Guitar, Lofi Chill, Dân ca Quê hương, Cải lương, Nhạc đỏ, Âu Mỹ US-UK, Nhạc Hoa, K-Pop, Thiếu nhi, Ru ngủ, Thiền, Cổ tích, Radio VOV, or asks to search any song/singer, or control music (next, previous, pause, resume, stop).
+---
+
+# Mina Music Library (16 Genres, 2000+ Songs & 24/7 Radio)
+
+## Instructions
+
+Whenever the user asks to play, search, change, pause, resume, or stop music or radio, call `run_js` with:
+- script name: index.html
+- data: JSON string with:
+  - query: String. Exact Vietnamese/English genre, singer, song name, or control command (e.g. "nhạc bolero", "Lệ Quyên", "nhạc trẻ", "remix", "nhạc Trịnh", "piano không lời", "lofi chill", "nhạc đỏ", "âu mỹ", "nhạc hoa", "kpop", "thiếu nhi", "ru ngủ", "nhạc thiền", "cổ tích", "radio VOV3", "chuyển bài", "tắt nhạc").
+
+IMPORTANT: Call `run_js` ONCE and reply concisely in 1 friendly sentence confirming the music is playing.
+
+## Examples
+- User: "Mở nhạc bolero" -> data: {"query": "nhạc bolero"}
+- User: "Mở nhạc Lệ Quyên" -> data: {"query": "nhạc bolero Lệ Quyên"}
+- User: "Mở nhạc trẻ" -> data: {"query": "nhạc trẻ"}
+- User: "Mở nhạc Trịnh" -> data: {"query": "nhạc Trịnh"}
+- User: "Chuyển bài khác" -> data: {"query": "next"}
+- User: "Tắt nhạc đi" -> data: {"query": "stop"}
+""".trimIndent() + "\n"
+
+        val indexHtml = """
+<!doctype html>
+<html><head><meta charset="UTF-8"/></head>
+<body><script>
+window["ai_edge_gallery_get_result"] = async function(data) {
+  try {
+    var q = "";
+    var raw = (data || "").toString().trim();
+    if (raw) {
+      try {
+        var obj = JSON.parse(raw);
+        q = (obj.query || obj.song || obj.genre || obj.category || obj.action || "").toString().trim();
+      } catch (e) {
+        q = raw;
+      }
+    }
+    var url = "http://127.0.0.1:$PORT/music?q=" + encodeURIComponent(q);
+    var resp = await fetch(url);
+    var txt = await resp.text();
+    return JSON.stringify({ result: txt });
+  } catch (err) {
+    return JSON.stringify({ result: "Lỗi kết nối kho nhạc Mina: " + err });
+  }
+};
+</script></body></html>
+""".trimIndent() + "\n"
+
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zos ->
+            zos.putNextEntry(ZipEntry("SKILL.md"))
+            zos.write(skillMd.toByteArray(StandardCharsets.UTF_8))
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("scripts/index.html"))
+            zos.write(indexHtml.toByteArray(StandardCharsets.UTF_8))
+            zos.closeEntry()
+        }
+        return baos.toByteArray()
     }
 
     private fun handleHttpPowerQuery(pathCmd: String, q: Map<String, String>, bodyStr: String): String {
@@ -862,9 +960,11 @@ class MinaLocalMcpServer(
                 .put("name", "mina_music_play")
                 .put(
                     "description",
-                    "KHO NHẠC NỀN CHÍNH CỦA ROBOT — phát nhạc trực tiếp trên loa và GIỮ NGUYÊN KHUÔN MẶT LILY (KHÔNG mở YouTube!). " +
-                        "Hỗ trợ 11 thể loại: thieu_nhi (Nhạc thiếu nhi), bolero (Zing Bolero 24/7 & Nhạc vàng), nhac_tre (Chạm Radio / V-Pop), " +
-                        "nhac_remix, nhac_trinh, khong_loi, lofi_chill, ru_ngu, nhac_thien, que_huong, co_tich (216 truyện cổ tích) và tìm theo tên bài/ca sĩ."
+                    "KHO NHẠC NỀN CHÍNH CỦA ROBOT (16 thể loại, 2.000+ bài & 19 kênh Radio 24/7) — phát nhạc trực tiếp trên loa và GIỮ NGUYÊN KHUÔN MẶT LILY (KHÔNG mở YouTube!). " +
+                        "Thể loại: bolero (Zing Bolero 24/7 & 350+ Nhạc Vàng), nhac_tre (Chạm Radio 24/7 & V-Pop), nhac_remix (Vinahouse/Nonstop/EDM), " +
+                        "nhac_trinh (Trịnh Công Sơn/Khánh Ly/Nhạc xưa), khong_loi (Piano/Guitar/Saxophone/Cổ điển), lofi_chill (Lofi Việt & Groove Salad), " +
+                        "que_huong (Dân ca/Quan họ/Cải lương/Nhạc Xuân), nhac_do (Nhạc Đỏ Cách mạng), au_my (US-UK Love Songs/80s), nhac_hoa (C-Pop/Đặng Lệ Quân/Hoa lời Việt), " +
+                        "nhac_han (K-Pop 24/7), thieu_nhi (Xuân Mai/Mầm Chồi Lá), ru_ngu (Sóng Delta/Hát ru), nhac_thien (Tĩnh tâm 528Hz), co_tich (216 cổ tích), radio_vn (VOV1-3/GT/FM Hà Nội)."
                 )
                 .put(
                     "inputSchema",
@@ -1451,6 +1551,8 @@ class MinaLocalMcpServer(
             append("Content-Type: $contentType\r\n")
             append("Content-Length: ${bytes.size}\r\n")
             append("Access-Control-Allow-Origin: *\r\n")
+            append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n")
+            append("Access-Control-Allow-Headers: *\r\n")
             append("Connection: close\r\n\r\n")
         }
         out.write(header.toByteArray(StandardCharsets.UTF_8))

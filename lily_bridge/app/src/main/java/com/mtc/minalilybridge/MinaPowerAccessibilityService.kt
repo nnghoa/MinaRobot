@@ -74,6 +74,89 @@ class MinaPowerAccessibilityService : AccessibilityService() {
             if (pkg.isNotBlank()) currentForegroundPkg = pkg
         }
 
+        /**
+         * Đọc chính xác câu nói gần nhất của chị Mina từ bong bóng chat màu xanh (canh lề phải x >= 268)
+         * trên màn hình Cuộc trò chuyện của Lily VIP v3.1.2!
+         * Cực kỳ quan trọng vì Custom MCP dạng Truy vấn HTTP của Lily chỉ gửi GET /music hoặc GET /tutor
+         * mà KHÔNG đính kèm tham số câu hỏi — nhờ hàm này Robot biết ngay chị Mina vừa nói "mở nhạc bolero",
+         * "mở nhạc Lệ Quyên", "chuyển bài", "tắt nhạc" hay "cho gặp gia sư tiếng Anh"!
+         */
+        fun readLatestUserUtterance(): String {
+            val svc = instanceRef?.get() ?: return ""
+            return try {
+                val root = svc.rootInActiveWindow ?: return ""
+                if (root.packageName?.toString() != MinaBridgeService.LILY_PKG) return ""
+                val listNode = findChatScrollContainer(root) ?: return ""
+                val timeRegex = Regex("^\\d{1,2}:\\d{2}(:\\d{2})?$")
+                var bestText = ""
+                var bestBottom = -1
+                for (i in 0 until listNode.childCount) {
+                    val row = listNode.getChild(i) ?: continue
+                    val card = findFirstClickableCard(row) ?: row
+                    val r = Rect()
+                    card.getBoundsInScreen(r)
+                    if (r.isEmpty) continue
+                    // Bong bóng người dùng (màu xanh) canh lề phải sát 278px (trợ lý canh lề trái kết thúc ở ~261px)
+                    val texts = ArrayList<String>()
+                    collectLeafTexts(card, texts)
+                    val contentTexts = texts.filter { it.isNotBlank() && !timeRegex.matches(it.trim()) }
+                    if (contentTexts.isEmpty()) continue
+                    val firstHeader = contentTexts.first().trim()
+                    val isAssistantHeader = ASSISTANT_CARD_MARKERS.any { firstHeader.equals(it, ignoreCase = true) } ||
+                        firstHeader.startsWith("Cấu hình", ignoreCase = true) ||
+                        firstHeader.startsWith("Thầy ", ignoreCase = true) ||
+                        firstHeader.startsWith("Cô ", ignoreCase = true) ||
+                        firstHeader.startsWith("Bác sĩ ", ignoreCase = true) ||
+                        firstHeader.startsWith("Lily", ignoreCase = true)
+                    val isRightAlignedUserBubble = (r.right >= 268 && !isAssistantHeader && contentTexts.size == 1)
+                    if (isRightAlignedUserBubble && r.bottom >= bestBottom) {
+                        bestBottom = r.bottom
+                        bestText = firstHeader
+                    }
+                }
+                if (bestText.isNotEmpty()) {
+                    Log.i(TAG, "readLatestUserUtterance -> '$bestText'")
+                }
+                bestText
+            } catch (e: Throwable) {
+                Log.w(TAG, "readLatestUserUtterance warning: ${e.message}")
+                ""
+            }
+        }
+
+        private fun findChatScrollContainer(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            if (node == null) return null
+            if (node.isScrollable) {
+                val r = Rect()
+                node.getBoundsInScreen(r)
+                if (!r.isEmpty && r.left >= 100 && r.right >= 270) return node
+            }
+            for (i in 0 until node.childCount) {
+                val found = findChatScrollContainer(node.getChild(i))
+                if (found != null) return found
+            }
+            return null
+        }
+
+        private fun findFirstClickableCard(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            if (node == null) return null
+            if (node.isClickable) return node
+            for (i in 0 until node.childCount) {
+                val found = findFirstClickableCard(node.getChild(i))
+                if (found != null) return found
+            }
+            return null
+        }
+
+        private fun collectLeafTexts(node: AccessibilityNodeInfo?, out: MutableList<String>) {
+            if (node == null) return
+            val t = node.text?.toString()?.trim()
+            if (!t.isNullOrEmpty()) out.add(t)
+            for (i in 0 until node.childCount) {
+                collectLeafTexts(node.getChild(i), out)
+            }
+        }
+
         fun extendVipSwitchGrace(durationMs: Long) {
             val until = System.currentTimeMillis() + durationMs.coerceIn(1000L, 25000L)
             if (until > vipSwitchActiveUntilMs) {

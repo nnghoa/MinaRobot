@@ -58,7 +58,7 @@ class MinaBridgeService : Service() {
         private const val TAG = "MinaBridgeSvc"
         private const val NOTIF_CHANNEL_ID = "mina_lily_bridge_channel"
         private const val NOTIF_ID = 1808
-        private const val CURRENT_KW_SCHEMA_VERSION = 15
+        private const val CURRENT_KW_SCHEMA_VERSION = 16
 
         const val PREFS_NAME = "mina_lily_bridge_prefs"
         const val KEY_ENABLED = "listening_enabled"
@@ -109,141 +109,141 @@ class MinaBridgeService : Service() {
         //   "Thỏ Khờ tiến lên / lùi lại / quay trái / quay phải / gật đầu / nhảy múa / dừng lại"
         // - Dùng :score #threshold riêng theo độ dài từ khóa để vừa nhạy khẩu lệnh dài vừa không kích nhầm.
         val DEFAULT_KEYWORDS_V2 = """
-HH AY1 T AO1 K ER1 :2.6 #0.065 @Hi_Thỏ_Khờ
-HH AY1 T AO1 HH ER1 :2.6 #0.065 @Hi_Thỏ_Khờ
-HH AY1 T AA1 K ER1 :2.6 #0.065 @Hi_Thỏ_Khờ
-HH AY1 T AA1 HH ER1 :2.6 #0.065 @Hi_Thỏ_Khờ
-HH AY1 TH AO1 K ER1 :2.6 #0.065 @Hi_Thỏ_Khờ
-HH AY0 T AO1 K ER1 :2.6 #0.065 @Hi_Thỏ_Khờ
-āi t ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-āi t ào h é :2.6 #0.065 @Hi_Thỏ_Khờ
-āi t ào k ē :2.6 #0.065 @Hi_Thỏ_Khờ
-āi t ào k è :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi t ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi t ào h é :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi t ào k è :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi t ǎo h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi t ǎo h é :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi t ǎo k è :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi d ào k è :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi d ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi h ǎo h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi h ǎo h é :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi h ǎo k è :2.6 #0.065 @Hi_Thỏ_Khờ
-h ái t ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-h ài t ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi h òu k ē :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi h òu h é :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi t uǒ h é :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi t uǒ k è :2.6 #0.065 @Hi_Thỏ_Khờ
-n ǐ k ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-n ǐ k ào h é :2.6 #0.065 @Hi_Thỏ_Khờ
-n ǐ t ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi k ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi k ào h é :2.6 #0.065 @Hi_Thỏ_Khờ
-āi k ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-y ī t ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-y ī t ào h é :2.6 #0.065 @Hi_Thỏ_Khờ
-y ī t ǎo h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-y ī d ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-y ī k ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-y ī t ào k è :2.6 #0.065 @Hi_Thỏ_Khờ
-y í t ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-y ì t ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-y ī h ǎo h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-y ī h ǎo h é :2.6 #0.065 @Hi_Thỏ_Khờ
-n ǐ t ou h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-n ǐ t ou h ēng :2.6 #0.065 @Hi_Thỏ_Khờ
-n ǐ t óu h é :2.6 #0.065 @Hi_Thỏ_Khờ
-n ǐ t òu h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-n ǐ k òu k ēng :2.6 #0.065 @Hi_Thỏ_Khờ
-n ǐ k òu h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi t óu h é :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi t óu h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi t òu h é :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi t òu h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi t ǒu h é :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi t ou h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi t ou h é :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi t ōu h é :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi t ō h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi t ǎo k ě :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi t ào k ě :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi t uǒ k ě :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi t uō h é :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi k òu h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi k óu h é :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi k ǎo h é :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi d ǎo h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-h āi d óu h é :2.6 #0.065 @Hi_Thỏ_Khờ
-h ǎi t ào h é :2.6 #0.065 @Hi_Thỏ_Khờ
-h ǎi t ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-h ǎi t ǎo h é :2.6 #0.065 @Hi_Thỏ_Khờ
-h ǎi t óu h é :2.6 #0.065 @Hi_Thỏ_Khờ
-h ái t ǎo h é :2.6 #0.065 @Hi_Thỏ_Khờ
-h ái t ǎo h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-h ái t óu h é :2.6 #0.065 @Hi_Thỏ_Khờ
-h ài t ào h é :2.6 #0.065 @Hi_Thỏ_Khờ
-h ài t óu h é :2.6 #0.065 @Hi_Thỏ_Khờ
-āi t óu h é :2.6 #0.065 @Hi_Thỏ_Khờ
-āi t ǎo h ē :2.6 #0.065 @Hi_Thỏ_Khờ
-āi t ǎo h é :2.6 #0.065 @Hi_Thỏ_Khờ
-h ǎo h ē ēi :2.9 #0.045 @Thỏ_Khờ_ơi
-h ǎo h é ēi :2.9 #0.045 @Thỏ_Khờ_ơi
-h ǎo k è ēi :2.9 #0.045 @Thỏ_Khờ_ơi
-h ǎo h ē er :2.9 #0.045 @Thỏ_Khờ_ơi
-h ǎo h ē ér :2.9 #0.045 @Thỏ_Khờ_ơi
-h ǎo h ēi :2.8 #0.055 @Thỏ_Khờ_ơi
-h ǎo h éi :2.8 #0.055 @Thỏ_Khờ_ơi
-t ā y ào h é ā y ī :2.9 #0.045 @Thỏ_Khờ_ơi
-t ā y ào h ē ā y ī :2.9 #0.045 @Thỏ_Khờ_ơi
-y ào h é ā y ī :2.8 #0.050 @Thỏ_Khờ_ơi
-y ào h ē ā y ī :2.8 #0.050 @Thỏ_Khờ_ơi
-t ào h é ā y ī :2.9 #0.045 @Thỏ_Khờ_ơi
-t ào h ē ā y ī :2.9 #0.045 @Thỏ_Khờ_ơi
-t ào h é āi :2.8 #0.055 @Thỏ_Khờ_ơi
-d ào h é ā y ī :2.9 #0.045 @Thỏ_Khờ_ơi
-h ǎo h é ā y ī :2.9 #0.045 @Thỏ_Khờ_ơi
-t ào h ē ēi :2.9 #0.045 @Thỏ_Khờ_ơi
-t ào h ēi :2.8 #0.055 @Thỏ_Khờ_ơi
-t ào k è ēi :2.9 #0.045 @Thỏ_Khờ_ơi
-t ǎo h é ēi :2.9 #0.045 @Thỏ_Khờ_ơi
-d ào k è ēi :2.9 #0.045 @Thỏ_Khờ_ơi
-d ào h ēi :2.8 #0.055 @Thỏ_Khờ_ơi
-d ào h é ēi :2.9 #0.045 @Thỏ_Khờ_ơi
-T AO1 K ER1 ER1 :2.8 #0.055 @Thỏ_Khờ_ơi
-T AO1 HH ER1 ER1 :2.8 #0.055 @Thỏ_Khờ_ơi
-T AO1 K ER1 OY1 :2.8 #0.055 @Thỏ_Khờ_ơi
-q iáo t òu h é :2.7 #0.060 @Chào_Thỏ_Khờ
-q iáo t òu h ē :2.7 #0.060 @Chào_Thỏ_Khờ
-q iāo t òu h é :2.7 #0.060 @Chào_Thỏ_Khờ
-q iáo t ào h é :2.7 #0.060 @Chào_Thỏ_Khờ
-ch áo t òu h é :2.7 #0.060 @Chào_Thỏ_Khờ
-q iāo k è h é :2.7 #0.060 @Chào_Thỏ_Khờ
-q iāo k è h ē :2.7 #0.060 @Chào_Thỏ_Khờ
-q iáo k è h ē :2.7 #0.060 @Chào_Thỏ_Khờ
-q iǎng k è h ē :2.7 #0.060 @Chào_Thỏ_Khờ
-q iǎng k è h é :2.7 #0.060 @Chào_Thỏ_Khờ
-q iǎng t ào h ē :2.7 #0.060 @Chào_Thỏ_Khờ
-q iǎng t ào h é :2.7 #0.060 @Chào_Thỏ_Khờ
-q iǎng h ǎo h ē :2.7 #0.060 @Chào_Thỏ_Khờ
-j iǎng k è h ē :2.7 #0.060 @Chào_Thỏ_Khờ
-q iāo h ǎo h é :2.7 #0.060 @Chào_Thỏ_Khờ
-q iāo t ào h ē :2.7 #0.060 @Chào_Thỏ_Khờ
-q iāo d ào k è :2.7 #0.060 @Chào_Thỏ_Khờ
-q iáo k è h é :2.7 #0.060 @Chào_Thỏ_Khờ
-q iáo h ǎo h ē :2.7 #0.060 @Chào_Thỏ_Khờ
-ch áo h ǎo h ē :2.7 #0.060 @Chào_Thỏ_Khờ
-ch áo h ǎo h é :2.7 #0.060 @Chào_Thỏ_Khờ
-ch áo h ǎo k è :2.7 #0.060 @Chào_Thỏ_Khờ
-ch áo t ào h ē :2.7 #0.060 @Chào_Thỏ_Khờ
-ch áo t ào k è :2.7 #0.060 @Chào_Thỏ_Khờ
-ch áo d ào k è :2.7 #0.060 @Chào_Thỏ_Khờ
-ch ào h ǎo h ē :2.7 #0.060 @Chào_Thỏ_Khờ
-ch ào t ào h ē :2.7 #0.060 @Chào_Thỏ_Khờ
-CH AW1 T AO1 K ER1 :2.8 #0.055 @Chào_Thỏ_Khờ
-CH AW1 T AO1 HH ER1 :2.8 #0.055 @Chào_Thỏ_Khờ
-CH AW1 T AA1 K ER1 :2.8 #0.055 @Chào_Thỏ_Khờ
+HH AY1 T AO1 K ER1 :2.9 #0.05 @Hi_Thỏ_Khờ
+HH AY1 T AO1 HH ER1 :2.9 #0.05 @Hi_Thỏ_Khờ
+HH AY1 T AA1 K ER1 :2.9 #0.05 @Hi_Thỏ_Khờ
+HH AY1 T AA1 HH ER1 :2.9 #0.05 @Hi_Thỏ_Khờ
+HH AY1 TH AO1 K ER1 :2.9 #0.05 @Hi_Thỏ_Khờ
+HH AY0 T AO1 K ER1 :2.9 #0.05 @Hi_Thỏ_Khờ
+āi t ào h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+āi t ào h é :2.9 #0.05 @Hi_Thỏ_Khờ
+āi t ào k ē :2.9 #0.05 @Hi_Thỏ_Khờ
+āi t ào k è :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi t ào h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi t ào h é :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi t ào k è :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi t ǎo h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi t ǎo h é :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi t ǎo k è :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi d ào k è :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi d ào h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi h ǎo h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi h ǎo h é :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi h ǎo k è :2.9 #0.05 @Hi_Thỏ_Khờ
+h ái t ào h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+h ài t ào h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi h òu k ē :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi h òu h é :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi t uǒ h é :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi t uǒ k è :2.9 #0.05 @Hi_Thỏ_Khờ
+n ǐ k ào h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+n ǐ k ào h é :2.9 #0.05 @Hi_Thỏ_Khờ
+n ǐ t ào h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi k ào h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi k ào h é :2.9 #0.05 @Hi_Thỏ_Khờ
+āi k ào h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+y ī t ào h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+y ī t ào h é :2.9 #0.05 @Hi_Thỏ_Khờ
+y ī t ǎo h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+y ī d ào h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+y ī k ào h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+y ī t ào k è :2.9 #0.05 @Hi_Thỏ_Khờ
+y í t ào h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+y ì t ào h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+y ī h ǎo h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+y ī h ǎo h é :2.9 #0.05 @Hi_Thỏ_Khờ
+n ǐ t ou h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+n ǐ t ou h ēng :2.9 #0.05 @Hi_Thỏ_Khờ
+n ǐ t óu h é :2.9 #0.05 @Hi_Thỏ_Khờ
+n ǐ t òu h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+n ǐ k òu k ēng :2.9 #0.05 @Hi_Thỏ_Khờ
+n ǐ k òu h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi t óu h é :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi t óu h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi t òu h é :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi t òu h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi t ǒu h é :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi t ou h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi t ou h é :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi t ōu h é :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi t ō h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi t ǎo k ě :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi t ào k ě :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi t uǒ k ě :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi t uō h é :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi k òu h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi k óu h é :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi k ǎo h é :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi d ǎo h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+h āi d óu h é :2.9 #0.05 @Hi_Thỏ_Khờ
+h ǎi t ào h é :2.9 #0.05 @Hi_Thỏ_Khờ
+h ǎi t ào h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+h ǎi t ǎo h é :2.9 #0.05 @Hi_Thỏ_Khờ
+h ǎi t óu h é :2.9 #0.05 @Hi_Thỏ_Khờ
+h ái t ǎo h é :2.9 #0.05 @Hi_Thỏ_Khờ
+h ái t ǎo h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+h ái t óu h é :2.9 #0.05 @Hi_Thỏ_Khờ
+h ài t ào h é :2.9 #0.05 @Hi_Thỏ_Khờ
+h ài t óu h é :2.9 #0.05 @Hi_Thỏ_Khờ
+āi t óu h é :2.9 #0.05 @Hi_Thỏ_Khờ
+āi t ǎo h ē :2.9 #0.05 @Hi_Thỏ_Khờ
+āi t ǎo h é :2.9 #0.05 @Hi_Thỏ_Khờ
+h ǎo h ē ēi :3.1 #0.035 @Thỏ_Khờ_ơi
+h ǎo h é ēi :3.1 #0.035 @Thỏ_Khờ_ơi
+h ǎo k è ēi :3.1 #0.035 @Thỏ_Khờ_ơi
+h ǎo h ē er :3.1 #0.035 @Thỏ_Khờ_ơi
+h ǎo h ē ér :3.1 #0.035 @Thỏ_Khờ_ơi
+h ǎo h ēi :3.1 #0.035 @Thỏ_Khờ_ơi
+h ǎo h éi :3.1 #0.035 @Thỏ_Khờ_ơi
+t ā y ào h é ā y ī :3.1 #0.035 @Thỏ_Khờ_ơi
+t ā y ào h ē ā y ī :3.1 #0.035 @Thỏ_Khờ_ơi
+y ào h é ā y ī :3.1 #0.035 @Thỏ_Khờ_ơi
+y ào h ē ā y ī :3.1 #0.035 @Thỏ_Khờ_ơi
+t ào h é ā y ī :3.1 #0.035 @Thỏ_Khờ_ơi
+t ào h ē ā y ī :3.1 #0.035 @Thỏ_Khờ_ơi
+t ào h é āi :3.1 #0.035 @Thỏ_Khờ_ơi
+d ào h é ā y ī :3.1 #0.035 @Thỏ_Khờ_ơi
+h ǎo h é ā y ī :3.1 #0.035 @Thỏ_Khờ_ơi
+t ào h ē ēi :3.1 #0.035 @Thỏ_Khờ_ơi
+t ào h ēi :3.1 #0.035 @Thỏ_Khờ_ơi
+t ào k è ēi :3.1 #0.035 @Thỏ_Khờ_ơi
+t ǎo h é ēi :3.1 #0.035 @Thỏ_Khờ_ơi
+d ào k è ēi :3.1 #0.035 @Thỏ_Khờ_ơi
+d ào h ēi :3.1 #0.035 @Thỏ_Khờ_ơi
+d ào h é ēi :3.1 #0.035 @Thỏ_Khờ_ơi
+T AO1 K ER1 ER1 :3.1 #0.035 @Thỏ_Khờ_ơi
+T AO1 HH ER1 ER1 :3.1 #0.035 @Thỏ_Khờ_ơi
+T AO1 K ER1 OY1 :3.1 #0.035 @Thỏ_Khờ_ơi
+q iáo t òu h é :3.0 #0.045 @Chào_Thỏ_Khờ
+q iáo t òu h ē :3.0 #0.045 @Chào_Thỏ_Khờ
+q iāo t òu h é :3.0 #0.045 @Chào_Thỏ_Khờ
+q iáo t ào h é :3.0 #0.045 @Chào_Thỏ_Khờ
+ch áo t òu h é :3.0 #0.045 @Chào_Thỏ_Khờ
+q iāo k è h é :3.0 #0.045 @Chào_Thỏ_Khờ
+q iāo k è h ē :3.0 #0.045 @Chào_Thỏ_Khờ
+q iáo k è h ē :3.0 #0.045 @Chào_Thỏ_Khờ
+q iǎng k è h ē :3.0 #0.045 @Chào_Thỏ_Khờ
+q iǎng k è h é :3.0 #0.045 @Chào_Thỏ_Khờ
+q iǎng t ào h ē :3.0 #0.045 @Chào_Thỏ_Khờ
+q iǎng t ào h é :3.0 #0.045 @Chào_Thỏ_Khờ
+q iǎng h ǎo h ē :3.0 #0.045 @Chào_Thỏ_Khờ
+j iǎng k è h ē :3.0 #0.045 @Chào_Thỏ_Khờ
+q iāo h ǎo h é :3.0 #0.045 @Chào_Thỏ_Khờ
+q iāo t ào h ē :3.0 #0.045 @Chào_Thỏ_Khờ
+q iāo d ào k è :3.0 #0.045 @Chào_Thỏ_Khờ
+q iáo k è h é :3.0 #0.045 @Chào_Thỏ_Khờ
+q iáo h ǎo h ē :3.0 #0.045 @Chào_Thỏ_Khờ
+ch áo h ǎo h ē :3.0 #0.045 @Chào_Thỏ_Khờ
+ch áo h ǎo h é :3.0 #0.045 @Chào_Thỏ_Khờ
+ch áo h ǎo k è :3.0 #0.045 @Chào_Thỏ_Khờ
+ch áo t ào h ē :3.0 #0.045 @Chào_Thỏ_Khờ
+ch áo t ào k è :3.0 #0.045 @Chào_Thỏ_Khờ
+ch áo d ào k è :3.0 #0.045 @Chào_Thỏ_Khờ
+ch ào h ǎo h ē :3.0 #0.045 @Chào_Thỏ_Khờ
+ch ào t ào h ē :3.0 #0.045 @Chào_Thỏ_Khờ
+CH AW1 T AO1 K ER1 :3.0 #0.045 @Chào_Thỏ_Khờ
+CH AW1 T AO1 HH ER1 :3.0 #0.045 @Chào_Thỏ_Khờ
+CH AW1 T AA1 K ER1 :3.0 #0.045 @Chào_Thỏ_Khờ
 h ǎo h ěn n ián w ēi :2.5 #0.095 @Motor_Forward
 h ǎo h ěn t iàn l ēn :2.5 #0.095 @Motor_Forward
 h ǎo h é t iàn l ēn :2.5 #0.095 @Motor_Forward
@@ -1425,14 +1425,9 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
             )
         }
 
-        // Hàng 2: Kho Nhạc nền nhanh (giữ nguyên khuôn mặt Lily) + 18 Gia sư
+        // Hàng 2: Kho Nhạc nền nhanh (16 thể loại — giữ nguyên khuôn mặt Lily) + 18 Gia sư
         val rowMusic = LinearLayout(applicationContext).apply { orientation = LinearLayout.HORIZONTAL }
         val quickItems: List<Triple<String, String, () -> Unit>> = listOf(
-            Triple("Thiếu nhi", "#CA8A04") {
-                hideQuickPanel()
-                lib?.playCategoryAsync("thieu_nhi")
-                Unit
-            },
             Triple("Bolero", "#D97706") {
                 hideQuickPanel()
                 lib?.playCategoryAsync("bolero")
@@ -1443,9 +1438,14 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                 lib?.playCategoryAsync("nhac_tre")
                 Unit
             },
-            Triple("Cổ tích", "#7C3AED") {
+            Triple("Remix", "#DB2777") {
                 hideQuickPanel()
-                lib?.playCategoryAsync("co_tich")
+                lib?.playCategoryAsync("nhac_remix")
+                Unit
+            },
+            Triple("Nhạc Trịnh", "#7C3AED") {
+                hideQuickPanel()
+                lib?.playCategoryAsync("nhac_trinh")
                 Unit
             },
             Triple("18 Gia sư", "#2563EB") {
@@ -1459,7 +1459,7 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
         for ((i, itm) in quickItems.withIndex()) {
             rowMusic.addView(
                 makeBtn(itm.first, itm.second, itm.third),
-                LinearLayout.LayoutParams(0, dp(28), 1f).apply {
+                LinearLayout.LayoutParams(0, dp(26), 1f).apply {
                     if (i < quickItems.size - 1) rightMargin = dp(3)
                 }
             )
@@ -1468,6 +1468,49 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
             rowMusic,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(6)
+            }
+        )
+
+        val rowMusic2 = LinearLayout(applicationContext).apply { orientation = LinearLayout.HORIZONTAL }
+        val quickItems2: List<Triple<String, String, () -> Unit>> = listOf(
+            Triple("Không lời", "#0284C7") {
+                hideQuickPanel()
+                lib?.playCategoryAsync("khong_loi")
+                Unit
+            },
+            Triple("Lofi", "#4F46E5") {
+                hideQuickPanel()
+                lib?.playCategoryAsync("lofi_chill")
+                Unit
+            },
+            Triple("Âu Mỹ", "#0369A1") {
+                hideQuickPanel()
+                lib?.playCategoryAsync("au_my")
+                Unit
+            },
+            Triple("Thiếu nhi", "#CA8A04") {
+                hideQuickPanel()
+                lib?.playCategoryAsync("thieu_nhi")
+                Unit
+            },
+            Triple("Radio VN", "#0D9488") {
+                hideQuickPanel()
+                lib?.playCategoryAsync("radio_vn")
+                Unit
+            }
+        )
+        for ((i, itm) in quickItems2.withIndex()) {
+            rowMusic2.addView(
+                makeBtn(itm.first, itm.second, itm.third),
+                LinearLayout.LayoutParams(0, dp(26), 1f).apply {
+                    if (i < quickItems2.size - 1) rightMargin = dp(3)
+                }
+            )
+        }
+        card.addView(
+            rowMusic2,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(4)
             }
         )
 
