@@ -59,6 +59,9 @@ class MinaPowerAccessibilityService : AccessibilityService() {
         @Volatile
         private var lastUserWakeMs: Long = 0L
 
+        @Volatile
+        private var lastPostTtsReviveTokenMs: Long = 0L
+
         private val mainHandler = Handler(Looper.getMainLooper())
 
         fun markUserWakeNow() {
@@ -347,6 +350,127 @@ class MinaPowerAccessibilityService : AccessibilityService() {
             return true
         }
 
+        /**
+         * Tự khôi phục lỗi kẹt truyền giọng nói sau lượt trả lời đầu tiên của Lily VIP v3.1.2 trên Visbot MT8167S:
+         * Sau mỗi câu TTS (AudioTrack BUFFER TIMEOUT), Lily v3.1.2 vẫn hiện "Đang lắng nghe..." và WebSocket còn ESTABLISHED
+         * nhưng ngừng gửi gói Opus lên máy chủ (0 bytes/sec vĩnh viễn).
+         * Chu kỳ êm 1.4s: bấm "Dừng nghe" -> chờ 1350ms -> bấm "Kết nối" (tự lặp ở 2250ms nếu Compose vẽ chậm)
+         * giúp khôi phục ngay luồng Opus ~9.7 KB/s cho lượt nói thứ 2, 3, ..., N liên tục!
+         */
+        fun reviveStuckLilyPostTts(): Boolean {
+            if (isVipSwitchInProgress()) {
+                Log.d(TAG, "reviveStuckLilyPostTts skipped: VIP switch in progress")
+                return false
+            }
+            val svc = instanceRef?.get() ?: return false
+            val rootCheck = safeRoot(svc) ?: return false
+            if (rootCheck.packageName?.toString() != MinaBridgeService.LILY_PKG) return false
+            if (isNavigationDrawerOpen(rootCheck) || isSubPage(rootCheck) || isAssistantsListPage(rootCheck)) {
+                Log.d(TAG, "reviveStuckLilyPostTts skipped: Lily on drawer/sub-page")
+                return false
+            }
+
+            extendVipSwitchGrace(5_500L)
+            val reviveToken = System.currentTimeMillis()
+            lastPostTtsReviveTokenMs = reviveToken
+
+            mainHandler.post {
+                val s = instanceRef?.get() ?: return@post
+                val root = safeRoot(s) ?: return@post
+                if (root.packageName?.toString() != MinaBridgeService.LILY_PKG) return@post
+                if (isNavigationDrawerOpen(root) || isSubPage(root) || isAssistantsListPage(root)) return@post
+
+                // 1. Nếu nút "Kết nối" đã hiển thị sẵn -> bấm trực tiếp ngay!
+                if (clickConnectButton(s, root)) {
+                    Log.i(TAG, "Post-TTS revive: clicked existing 'Kết nối' directly")
+                    vipSwitchActiveUntilMs = System.currentTimeMillis() + 1_400L
+                    return@post
+                }
+
+                // 2. Nếu đang ở Chat Hub với nút "Dừng nghe" -> bấm "Dừng nghe" -> 1350ms -> "Kết nối"
+                val stopBtn = findNodeByExactText(s.rootInActiveWindow, "Dừng nghe")
+                    ?: findNodeByExactText(root, "Dừng nghe")
+                if (stopBtn != null) {
+                    val ok = tapNodeBounds(s, stopBtn, 252f, 216f)
+                    Log.i(TAG, "Post-TTS revive: tapped 'Dừng nghe' -> $ok; scheduling 'Kết nối' at +1350ms & +2250ms")
+                    schedulePostTtsReconnectRetries(reviveToken, 1_350L, 2_250L)
+                    return@post
+                }
+
+                // 3. Nếu đang ở gương mặt RoboEyes (Fp1) -> thoát ra Chat Hub -> "Dừng nghe" -> "Kết nối"
+                if (isStrictRoboEyesFace(root)) {
+                    Log.i(TAG, "Post-TTS revive: on RoboEyes (Fp1) -> exiting to Chat Hub to cycle Dừng nghe -> Kết nối")
+                    val closeNode = findNodeByContentDesc(root, "Đóng")
+                    if (closeNode != null) {
+                        tapNodeBounds(s, closeNode, 29f, 29f)
+                    } else {
+                        dispatchTap(s, 154f, 120f)
+                        mainHandler.postDelayed({
+                            val s2 = instanceRef?.get() ?: return@postDelayed
+                            val r2 = safeRoot(s2) ?: return@postDelayed
+                            if (isStrictRoboEyesFace(r2)) {
+                                val c2 = findNodeByContentDesc(r2, "Đóng")
+                                if (c2 != null) tapNodeBounds(s2, c2, 29f, 29f) else dispatchTap(s2, 29f, 29f)
+                            }
+                        }, 360L)
+                    }
+                    mainHandler.postDelayed({
+                        if (lastPostTtsReviveTokenMs != reviveToken) return@postDelayed
+                        val s3 = instanceRef?.get() ?: return@postDelayed
+                        val r3 = safeRoot(s3) ?: return@postDelayed
+                        if (r3.packageName?.toString() != MinaBridgeService.LILY_PKG) return@postDelayed
+                        if (isNavigationDrawerOpen(r3) || isSubPage(r3) || isAssistantsListPage(r3)) return@postDelayed
+                        if (clickConnectButton(s3, r3)) {
+                            Log.i(TAG, "Post-TTS revive (from RoboEyes): clicked 'Kết nối'")
+                            vipSwitchActiveUntilMs = System.currentTimeMillis() + 1_400L
+                            return@postDelayed
+                        }
+                        val stop3 = findNodeByExactText(r3, "Dừng nghe")
+                        if (stop3 != null) {
+                            val ok3 = tapNodeBounds(s3, stop3, 252f, 216f)
+                            Log.i(TAG, "Post-TTS revive (from RoboEyes): tapped 'Dừng nghe' -> $ok3; scheduling 'Kết nối'")
+                            extendVipSwitchGrace(3_600L)
+                            schedulePostTtsReconnectRetries(reviveToken, 1_350L, 2_250L)
+                        }
+                    }, 950L)
+                }
+            }
+            return true
+        }
+
+        private fun schedulePostTtsReconnectRetries(reviveToken: Long, firstDelayMs: Long, secondDelayMs: Long) {
+            mainHandler.postDelayed({
+                clickConnectDuringPostTtsRevive(reviveToken, "${firstDelayMs}ms")
+            }, firstDelayMs)
+            mainHandler.postDelayed({
+                clickConnectDuringPostTtsRevive(reviveToken, "${secondDelayMs}ms")
+            }, secondDelayMs)
+        }
+
+        private fun clickConnectDuringPostTtsRevive(reviveToken: Long, label: String): Boolean {
+            if (lastPostTtsReviveTokenMs != reviveToken) return false
+            val svc = instanceRef?.get() ?: return false
+            return try {
+                val root = svc.rootInActiveWindow ?: return false
+                if (root.packageName?.toString() != MinaBridgeService.LILY_PKG) return false
+                if (isNavigationDrawerOpen(root) || isSubPage(root) || isAssistantsListPage(root)) return false
+                if (isLilyActivelyConnected(root)) {
+                    Log.i(TAG, "Post-TTS revive($label): Lily already actively connected -> done")
+                    vipSwitchActiveUntilMs = System.currentTimeMillis() + 800L
+                    return true
+                }
+                val ok = clickConnectButton(svc, root)
+                if (ok) {
+                    Log.i(TAG, "Post-TTS revive($label): tapped 'Kết nối' -> Opus streaming restored")
+                    vipSwitchActiveUntilMs = System.currentTimeMillis() + 1_400L
+                }
+                ok
+            } catch (e: Throwable) {
+                Log.w(TAG, "Post-TTS revive($label) warning: ${e.message}")
+                false
+            }
+        }
+
         fun openSystemPowerDialog(): Boolean {
             val svc = instanceRef?.get() ?: return false
             return try {
@@ -497,7 +621,7 @@ class MinaPowerAccessibilityService : AccessibilityService() {
             targetDisplayName: String,
             onDone: ((Boolean, String) -> Unit)? = null
         ) {
-            extendVipSwitchGrace(14_000L)
+            extendVipSwitchGrace(9_000L)
             mainHandler.post {
                 val svc = instanceRef?.get()
                 if (svc == null) {
@@ -633,7 +757,7 @@ class MinaPowerAccessibilityService : AccessibilityService() {
                     val cy = rect.centerY().toFloat().coerceIn(50f, 226f)
                     val ok = dispatchTap(svc, cx, cy)
                     Log.i(TAG, "VIP switch HIT '$targetDisplayName' bounds=$rect -> dispatchTap($cx, $cy) -> $ok")
-                    vipSwitchActiveUntilMs = System.currentTimeMillis() + 6500L
+                    vipSwitchActiveUntilMs = System.currentTimeMillis() + 2_800L
 
                     // Nếu thẻ vừa bấm vốn đã là hồ sơ ĐANG CHỌN, Lily sẽ đứng yên trên 'Chọn trợ lý'
                     // -> sau 950ms kiểm tra: nếu vẫn ở 'Chọn trợ lý' thì tự quay về 'Cuộc trò chuyện' và bấm 'Kết nối'!

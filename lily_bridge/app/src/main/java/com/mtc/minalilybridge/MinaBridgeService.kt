@@ -23,6 +23,7 @@ import android.media.MediaRecorder
 import android.media.ToneGenerator
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
+import android.net.TrafficStats
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
@@ -339,6 +340,14 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
 
         @Volatile
         var lilyWsRto: Int = 0
+            private set
+
+        @Volatile
+        var lilyTxRateBps: Long = 0L
+            private set
+
+        @Volatile
+        var lilyPostTtsReviveCount: Int = 0
             private set
 
         @Volatile
@@ -1066,6 +1075,34 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
             maxTxQueueBytes = maxTxQ,
             maxRto = maxRto
         )
+    }
+
+    private fun readLilyTrafficBytes(): Pair<Long, Long>? {
+        val uid = resolveLilyUid()
+        if (uid <= 0) return null
+        val rx = try { TrafficStats.getUidRxBytes(uid) } catch (_: Throwable) { -1L }
+        val tx = try { TrafficStats.getUidTxBytes(uid) } catch (_: Throwable) { -1L }
+        if (rx >= 0L && tx >= 0L) {
+            return Pair(rx, tx)
+        }
+        val f = File("/proc/net/xt_qtaguid/stats")
+        if (!f.canRead()) return null
+        val uidStr = uid.toString()
+        var sumRx = 0L
+        var sumTx = 0L
+        var matched = false
+        try {
+            f.forEachLine { rawLine ->
+                val cols = rawLine.trim().split(Regex("\\s+"))
+                if (cols.size < 8) return@forEachLine
+                if (cols[2] != "0x0" || cols[3] != uidStr) return@forEachLine
+                sumRx += cols[5].toLongOrNull() ?: 0L
+                sumTx += cols[7].toLongOrNull() ?: 0L
+                matched = true
+            }
+        } catch (_: Throwable) {
+        }
+        return if (matched) Pair(sumRx, sumTx) else null
     }
 
     private fun startWorkerIfNeeded() {
@@ -1982,6 +2019,8 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
         }
 
         var yielded = false
+        var wasYielded = false
+        var yieldEnteredAtMs = 0L
         var yieldGraceUntilMs = 0L
         var seenExternalRecorderDuringYield = false
         var externalSilentSinceMs = 0L
@@ -1989,8 +2028,43 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
         var stalledWsSinceMs = 0L
         var lastWsRecoveryMs = 0L
         var wsPollTick = 0
+        var lastWsHasEst443 = true
         var completedLilySessions = 0
         var checkExtCounter = 0
+
+        // Bộ phát hiện kẹt truyền Opus 0 B/s sau lượt TTS đầu tiên của Lily VIP v3.1.2 trên Visbot MT8167S
+        var lastTrafficSampleMs = 0L
+        var lastTrafficTx = -1L
+        var lastTrafficRx = -1L
+        var sawRealTtsThisTurn = false
+        var ttsActiveSinceMs = 0L
+        var turnRxAccum = 0L
+        var ttsEndedAtMs = 0L
+        var postTtsTxBaseline = -1L
+        var zeroTxSinceMs = 0L
+        var zeroTxBaseline = -1L
+        var zeroTxRevivesWithoutTts = 0
+        var lastPostTtsReviveMs = 0L
+        var revivesInCurrentSession = 0
+
+        fun resetPostTtsTracker(resetSession: Boolean) {
+            lastTrafficSampleMs = 0L
+            lastTrafficTx = -1L
+            lastTrafficRx = -1L
+            sawRealTtsThisTurn = false
+            ttsActiveSinceMs = 0L
+            turnRxAccum = 0L
+            ttsEndedAtMs = 0L
+            postTtsTxBaseline = -1L
+            zeroTxSinceMs = 0L
+            zeroTxBaseline = -1L
+            if (resetSession) {
+                zeroTxRevivesWithoutTts = 0
+                revivesInCurrentSession = 0
+                lastWsHasEst443 = true
+                lilyTxRateBps = 0L
+            }
+        }
 
         try {
             while (workerRunning.get()) {
@@ -2046,8 +2120,14 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                 }
 
                 // 4. Trạng thái ĐANG NHƯỜNG MIC CHO LILY VIP (Chờ cả lúc Lily đang kết nối / nghe / phát TTS / chuyển VIP,
-                //    đồng thời tự chữa lỗi rò rỉ zombie AudioRecord VÀ tự phát hiện phiên WebSocket chết/tắc nghẽn Wi-Fi!)
+                //    tự chữa lỗi rò rỉ zombie AudioRecord, tự phát hiện WebSocket chết/tắc nghẽn Wi-Fi,
+                //    VÀ tự khôi phục lỗi Lily v3.1.2 ngừng truyền Opus 0 B/s sau mỗi lượt trả lời TTS!)
                 if (yielded) {
+                    if (!wasYielded) {
+                        wasYielded = true
+                        yieldEnteredAtMs = now
+                        resetPostTtsTracker(resetSession = true)
+                    }
                     val lilyRecording = hasExternalRecorder(-1)
                     val lilyUiActive = MinaPowerAccessibilityService.isLilyActiveOrConnecting()
                     val ownMusicPlaying = musicLibrary?.isPlaying == true
@@ -2062,6 +2142,7 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                         if (wsPollTick % 3 == 0) {
                             val ws = readLilyWebSocketHealth()
                             if (ws != null) {
+                                lastWsHasEst443 = ws.hasEstablished443
                                 lilyTxQueueBytes = ws.maxTxQueueBytes
                                 lilyWsRto = ws.maxRto
                                 val isDeadNoSocket = !ws.hasEstablished443 && !ws.hasCloseWaitStalled
@@ -2108,6 +2189,163 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                             lilyWsState = "IDLE"
                             lilyTxQueueBytes = 0L
                             lilyWsRto = 0
+                            lastWsHasEst443 = false
+                        }
+                    }
+
+                    // Giám sát lưu lượng Opus của Lily (TrafficStats / xt_qtaguid) mỗi ~900ms để chữa dứt điểm lỗi
+                    // Lily VIP v3.1.2 sau mỗi lượt TTS (AudioTrack BUFFER TIMEOUT) ngừng gửi Opus (0 B/s vĩnh viễn)
+                    // dù UI vẫn hiện "Đang lắng nghe..." và WebSocket :443 vẫn ESTABLISHED!
+                    if (now - lastTrafficSampleMs >= 850L) {
+                        val traffic = readLilyTrafficBytes()
+                        if (traffic != null) {
+                            val (curRx, curTx) = traffic
+                            if (lastTrafficSampleMs == 0L || lastTrafficTx < 0L || lastTrafficRx < 0L) {
+                                lastTrafficSampleMs = now
+                                lastTrafficTx = curTx
+                                lastTrafficRx = curRx
+                            } else {
+                                val dtMs = (now - lastTrafficSampleMs).coerceAtLeast(1L)
+                                val txDelta = (curTx - lastTrafficTx).coerceAtLeast(0L)
+                                val rxDelta = (curRx - lastTrafficRx).coerceAtLeast(0L)
+                                val txRate = (txDelta * 1000L) / dtMs
+                                lilyTxRateBps = txRate
+                                lastTrafficSampleMs = now
+                                lastTrafficTx = curTx
+                                lastTrafficRx = curRx
+
+                                val inStartupOrReviveGrace =
+                                    (now - yieldEnteredAtMs < 2_500L) ||
+                                        (now - lastPostTtsReviveMs < 2_800L) ||
+                                        MinaPowerAccessibilityService.isVipSwitchInProgress()
+
+                                if (txRate >= 4_000L) {
+                                    zeroTxRevivesWithoutTts = 0
+                                    zeroTxSinceMs = 0L
+                                    zeroTxBaseline = -1L
+                                    if (ttsEndedAtMs > 0L && postTtsTxBaseline >= 0L && (curTx - postTtsTxBaseline) >= 5_000L) {
+                                        sawRealTtsThisTurn = false
+                                        turnRxAccum = 0L
+                                        ttsEndedAtMs = 0L
+                                        postTtsTxBaseline = -1L
+                                    }
+                                }
+
+                                val receivingTtsAudio = rxDelta >= 1_500L
+                                if (!inStartupOrReviveGrace && (lilySpeakingTts || receivingTtsAudio)) {
+                                    ttsEndedAtMs = 0L
+                                    postTtsTxBaseline = -1L
+                                    zeroTxSinceMs = 0L
+                                    zeroTxBaseline = -1L
+                                    if (ttsActiveSinceMs == 0L) ttsActiveSinceMs = now
+                                    if (receivingTtsAudio) turnRxAccum += rxDelta
+                                    if ((lilySpeakingTts && now - ttsActiveSinceMs >= 800L) || turnRxAccum >= 5_000L) {
+                                        if (!sawRealTtsThisTurn) {
+                                            sawRealTtsThisTurn = true
+                                            zeroTxRevivesWithoutTts = 0
+                                            Log.i(TAG, "Lily real TTS turn detected (speaking=$lilySpeakingTts, rxAccum=${turnRxAccum}B)")
+                                        }
+                                    }
+                                } else {
+                                    ttsActiveSinceMs = 0L
+                                    val canEvaluateStall =
+                                        !inStartupOrReviveGrace &&
+                                            lilyRecording &&
+                                            !MinaPowerAccessibilityService.isLilyDisconnectedOrSleeping() &&
+                                            (now - lastPostTtsReviveMs >= 8_500L)
+
+                                    if (canEvaluateStall && sawRealTtsThisTurn) {
+                                        if (ttsEndedAtMs == 0L) {
+                                            ttsEndedAtMs = now
+                                            postTtsTxBaseline = curTx
+                                        } else if (now - ttsEndedAtMs >= 2_200L) {
+                                            val postTxDelta = (curTx - postTtsTxBaseline).coerceAtLeast(0L)
+                                            if (postTxDelta < 1_800L) {
+                                                val liveWs = readLilyWebSocketHealth()
+                                                if (liveWs == null || liveWs.hasEstablished443) {
+                                                    val nextSessionRevives = revivesInCurrentSession + 1
+                                                    val fired = if (nextSessionRevives >= 6 &&
+                                                        MinaPowerAccessibilityService.recycleLilyProcess(
+                                                            applicationContext,
+                                                            "Post-TTS AudioTrack GC after 6 turns"
+                                                        )
+                                                    ) {
+                                                        revivesInCurrentSession = 0
+                                                        updateState(STATE_YIELDED, "Làm mới bộ nhớ âm thanh Lily sau 6 lượt nói...")
+                                                        true
+                                                    } else {
+                                                        val ok = MinaPowerAccessibilityService.reviveStuckLilyPostTts()
+                                                        if (ok) {
+                                                            revivesInCurrentSession = nextSessionRevives
+                                                            updateState(STATE_YIELDED, "Tự khôi phục Mic Lily VIP cho lượt nói tiếp theo...")
+                                                        }
+                                                        ok
+                                                    }
+                                                    if (fired) {
+                                                        lilyPostTtsReviveCount++
+                                                        lastPostTtsReviveMs = now
+                                                        Log.w(
+                                                            TAG,
+                                                            "Post-TTS Opus stall (postTx=${postTxDelta}B in ${now - ttsEndedAtMs}ms, revives=$lilyPostTtsReviveCount, session=$revivesInCurrentSession) -> auto-revived!"
+                                                        )
+                                                    }
+                                                } else {
+                                                    lastWsHasEst443 = false
+                                                    Log.i(TAG, "Post-TTS ended with closed WebSocket (server goodbye) -> skip revive")
+                                                }
+                                            }
+                                            sawRealTtsThisTurn = false
+                                            turnRxAccum = 0L
+                                            ttsEndedAtMs = 0L
+                                            postTtsTxBaseline = -1L
+                                            zeroTxSinceMs = 0L
+                                            zeroTxBaseline = -1L
+                                        }
+                                    } else if (canEvaluateStall && !sawRealTtsThisTurn &&
+                                        zeroTxRevivesWithoutTts < 1 &&
+                                        (now - yieldEnteredAtMs >= 5_000L)
+                                    ) {
+                                        // Lưới an toàn: bắt trường hợp lời chào ngay sau khi chuyển Trợ lý VIP (vd Lily mỏ hỗn)
+                                        // phát xong trong thời gian grace rồi rơi ngay vào trạng thái kẹt 0 B/s!
+                                        if (txRate < 1_200L) {
+                                            if (zeroTxSinceMs == 0L) {
+                                                zeroTxSinceMs = now
+                                                zeroTxBaseline = curTx
+                                            } else if (now - zeroTxSinceMs >= 4_500L) {
+                                                val zDelta = (curTx - zeroTxBaseline).coerceAtLeast(0L)
+                                                if (zDelta < 1_800L) {
+                                                    val liveWs = readLilyWebSocketHealth()
+                                                    if (liveWs == null || liveWs.hasEstablished443) {
+                                                        if (MinaPowerAccessibilityService.reviveStuckLilyPostTts()) {
+                                                            zeroTxRevivesWithoutTts++
+                                                            revivesInCurrentSession++
+                                                            lilyPostTtsReviveCount++
+                                                            lastPostTtsReviveMs = now
+                                                            Log.w(
+                                                                TAG,
+                                                                "Zero-TX stuck Lily listener (${zDelta}B in 4.5s, revives=$lilyPostTtsReviveCount) -> auto-revived!"
+                                                            )
+                                                            updateState(STATE_YIELDED, "Tự khôi phục Mic Lily VIP sau chuyển giọng...")
+                                                        }
+                                                    } else {
+                                                        lastWsHasEst443 = false
+                                                    }
+                                                }
+                                                zeroTxSinceMs = 0L
+                                                zeroTxBaseline = -1L
+                                            }
+                                        } else {
+                                            zeroTxSinceMs = 0L
+                                            zeroTxBaseline = -1L
+                                        }
+                                    } else if (!lilyRecording || MinaPowerAccessibilityService.isLilyDisconnectedOrSleeping()) {
+                                        ttsEndedAtMs = 0L
+                                        postTtsTxBaseline = -1L
+                                        zeroTxSinceMs = 0L
+                                        zeroTxBaseline = -1L
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -2151,6 +2389,8 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                             externalSilentSinceMs = now
                         } else if (now - externalSilentSinceMs >= quietNeedMs) {
                             yielded = false
+                            wasYielded = false
+                            resetPostTtsTracker(resetSession = true)
                             seenExternalRecorderDuringYield = false
                             externalSilentSinceMs = 0L
                             MinaKwsNative.nativeReset(kwsHandle)

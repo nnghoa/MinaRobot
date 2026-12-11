@@ -286,7 +286,7 @@ class MinaLocalMcpServer(
                         val info = JSONObject()
                             .put("status", "ok")
                             .put("service", "MinaLilyBridge")
-                            .put("version", "1.3.6")
+                            .put("version", "1.3.7")
                             .put("robotName", MinaTutorCatalog.ROBOT_NAME)
                             .put("ownerName", MinaTutorCatalog.OWNER_NAME)
                             .put("mcpEndpoint", "http://127.0.0.1:$PORT/mcp")
@@ -321,6 +321,8 @@ class MinaLocalMcpServer(
                             .put("lilyWsState", MinaBridgeService.lilyWsState)
                             .put("lilyTxQueueBytes", MinaBridgeService.lilyTxQueueBytes)
                             .put("lilyWsRto", MinaBridgeService.lilyWsRto)
+                            .put("lilyTxRateBps", MinaBridgeService.lilyTxRateBps)
+                            .put("lilyPostTtsReviveCount", MinaBridgeService.lilyPostTtsReviveCount)
                         writeHttpResponse(out, 200, "application/json; charset=utf-8", info.toString())
                         return
                     }
@@ -444,11 +446,12 @@ class MinaLocalMcpServer(
         }
         val delayMs = (q["delay"]?.toLongOrNull() ?: 1200L).coerceIn(0L, 4000L)
 
-        // Nhường Mic ngay 12s để Lily VIP chuyển trợ lý & mở AudioRecord mới không bao giờ bị lỗi -38
-        MinaPowerAccessibilityService.extendVipSwitchGrace(14_000L)
+        // Nhường Mic 5.5s (đủ mở Danh sách trợ lý & bấm thẻ) để ngay sau khi Lily VIP mới nói lời chào,
+        // bộ phát hiện Post-TTS Opus Auto-Revive lập tức theo dõi & khôi phục Mic cho lượt nói kế tiếp!
+        MinaPowerAccessibilityService.extendVipSwitchGrace(7_500L)
         val yieldSvc = Intent(appContext, MinaBridgeService::class.java)
             .setAction(MinaBridgeService.ACTION_YIELD_30S)
-            .putExtra("yield_ms", 12_000L)
+            .putExtra("yield_ms", 5_500L)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 appContext.startForegroundService(yieldSvc)
@@ -514,6 +517,10 @@ class MinaLocalMcpServer(
                     MinaPowerAccessibilityService.enterThoKhoSleepMode(appContext, "Manual /power/sleep_tho_kho")
                 }, 300L)
                 "Đang đưa Thỏ Khờ về gương mặt ngủ z z z và bật lắng nghe 'Hi Thỏ Khờ' 24/7."
+            }
+            norm.contains("revive") || norm.contains("khoi phuc mic") -> {
+                val ok = MinaPowerAccessibilityService.reviveStuckLilyPostTts()
+                "Khôi phục Mic Lily VIP (Dừng nghe -> Kết nối): $ok"
             }
             norm.contains("recycle") || norm.contains("lam moi") || norm.contains("restart lily") -> {
                 mainHandler.postDelayed({
