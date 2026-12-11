@@ -56,7 +56,7 @@ class MinaBridgeService : Service() {
         private const val TAG = "MinaBridgeSvc"
         private const val NOTIF_CHANNEL_ID = "mina_lily_bridge_channel"
         private const val NOTIF_ID = 1808
-        private const val CURRENT_KW_SCHEMA_VERSION = 8
+        private const val CURRENT_KW_SCHEMA_VERSION = 9
 
         const val PREFS_NAME = "mina_lily_bridge_prefs"
         const val KEY_ENABLED = "listening_enabled"
@@ -448,8 +448,12 @@ T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
                 }
             }
             ACTION_YIELD_30S -> {
-                forceYieldUntilMs = System.currentTimeMillis() + 30_000L
-                Log.i(TAG, "User requested 30s mic yield")
+                val yieldMs = (intent.getLongExtra("yield_ms", 30_000L)).coerceIn(2_000L, 120_000L)
+                forceYieldUntilMs = System.currentTimeMillis() + yieldMs
+                if (prefs.getBoolean(KEY_ENABLED, true)) {
+                    startWorkerIfNeeded()
+                }
+                Log.i(TAG, "Requested ${yieldMs}ms mic yield")
             }
             ACTION_WAKE_LILY_NOW -> {
                 if (workerRunning.get()) {
@@ -1181,19 +1185,19 @@ T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
             prefs.edit()
                 .putInt(KEY_KW_SCHEMA_VER, CURRENT_KW_SCHEMA_VERSION)
                 .putInt(KEY_MIC_ROUTE, 2)
-                .putInt(KEY_SW_GAIN_X10, 10)
-                .putFloat(KEY_SCORE, 2.8f)
-                .putFloat(KEY_THRESHOLD, 0.055f)
+                .putInt(KEY_SW_GAIN_X10, 25)
+                .putFloat(KEY_SCORE, 2.6f)
+                .putFloat(KEY_THRESHOLD, 0.065f)
                 .apply()
-            Log.i(TAG, "Upgraded keywords/audio schema to v$CURRENT_KW_SCHEMA_VERSION (Hi Tho Kho calibrated + right_ADC3 + 1.0x gain)")
+            Log.i(TAG, "Upgraded keywords/audio schema to v$CURRENT_KW_SCHEMA_VERSION (Hi Tho Kho calibrated + right_ADC3 + 2.5x room gain)")
         }
         return modelDir
     }
 
     private fun createSpotterFromPrefs(modelDir: File): Long {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val score = prefs.getFloat(KEY_SCORE, 2.8f)
-        val threshold = prefs.getFloat(KEY_THRESHOLD, 0.055f)
+        val score = prefs.getFloat(KEY_SCORE, 2.6f)
+        val threshold = prefs.getFloat(KEY_THRESHOLD, 0.065f)
         return MinaKwsNative.nativeCreate(
             File(modelDir, "encoder.int8.onnx").absolutePath,
             File(modelDir, "decoder.onnx").absolutePath,
@@ -1854,13 +1858,18 @@ T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
                         updateState(STATE_ERROR, "Không tìm thấy ứng dụng Lily ($LILY_PKG)")
                     }
                 }
-                // Dự phòng: Nếu Lily đang ở màn hình Chat Hub (chưa kết nối) khiến launch.action không tự kích mic,
-                // sau 1.2s tự bấm nút "Kết nối" qua AccessibilityService.
+                // Đánh thức chắc chắn 100%: Nếu Lily đang ở gương mặt ngủ "z z z" (nơi launch.action bị bỏ qua ở SINGLE_TOP)
+                // hoặc màn hình Chat Hub chưa bấm "Kết nối", tự chạm nhẹ giữa gương mặt (154,120) sau 450ms (và dự phòng 1250ms).
                 mainHandler.postDelayed({
                     if (!hasExternalRecorder(-1)) {
-                        MinaPowerAccessibilityService.clickLilyConnectIfVisible()
+                        MinaPowerAccessibilityService.wakeLilyIfSleeping()
                     }
-                }, 1200L)
+                }, 450L)
+                mainHandler.postDelayed({
+                    if (!hasExternalRecorder(-1)) {
+                        MinaPowerAccessibilityService.wakeLilyIfSleeping()
+                    }
+                }, 1250L)
             } catch (e: Throwable) {
                 Log.e(TAG, "Failed to launch Lily: ${e.message}")
             }

@@ -1,12 +1,15 @@
 package com.mtc.minalilybridge
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Path
 import android.os.Build
 import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import java.lang.ref.WeakReference
 
 /**
@@ -52,33 +55,92 @@ class MinaPowerAccessibilityService : AccessibilityService() {
         }
 
         /**
-         * Nếu Lily đang ở màn hình Chat Hub ở trạng thái "Chưa kết nối" (nơi intent launch.action
-         * không tự kích nối), tự nhấn nút "Kết nối" giúp từ khóa "Hi Lily" hoạt động từ mọi màn hình.
+         * Đánh thức Lily VIP chắc chắn 100% khi gọi "Hi Thỏ Khờ / Thỏ Khờ ơi":
+         * 1. Nếu đang ở màn hình Chat Hub có nút "Kết nối" -> tự bấm "Kết nối".
+         * 2. Nếu đang ở màn hình Gương mặt ngủ "z z z" (nơi intent launch.action bị bỏ qua ở SINGLE_TOP) ->
+         *    tự chạm nhẹ chính giữa gương mặt (154, 120) để chuyển từ "z z z" sang ". . ." nghe ngay lập tức!
          */
-        fun clickLilyConnectIfVisible(): Boolean {
+        fun wakeLilyIfSleeping(): Boolean {
             val svc = instanceRef?.get() ?: return false
             return try {
                 val root = svc.rootInActiveWindow ?: return false
                 if (root.packageName?.toString() != MinaBridgeService.LILY_PKG) return false
-                val nodes = root.findAccessibilityNodeInfosByText("Kết nối") ?: emptyList()
-                for (n in nodes) {
+
+                // 1. Trường hợp đang ở màn hình Chat Hub chưa kết nối
+                val connectNodes = root.findAccessibilityNodeInfosByText("Kết nối") ?: emptyList()
+                for (n in connectNodes) {
                     val txt = n.text?.toString()?.trim() ?: ""
                     if (txt != "Kết nối") continue
-                    var cur: android.view.accessibility.AccessibilityNodeInfo? = n
+                    var cur: AccessibilityNodeInfo? = n
                     while (cur != null) {
                         if (cur.isClickable) {
-                            val ok = cur.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+                            val ok = cur.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                             Log.i(TAG, "Clicked Lily 'Kết nối' button via Accessibility -> $ok")
                             return ok
                         }
                         cur = cur.parent
                     }
                 }
+
+                // 2. Nếu đã có nút "Đóng" hoặc dấu "." (đang nghe / đang nói) -> tuyệt đối không chạm tránh ngắt phiên!
+                val activeDot = hasExactTextNode(root, ".")
+                val closeBtn = (root.findAccessibilityNodeInfosByText("Đóng")?.isNotEmpty() == true) ||
+                    hasContentDesc(root, "Đóng")
+                if (activeDot || closeBtn) {
+                    return false
+                }
+
+                // 3. Phát hiện trạng thái ngủ "z z z" trên gương mặt Lily -> chạm nhẹ giữa màn hình (154, 120)
+                val zNodes = root.findAccessibilityNodeInfosByText("z") ?: emptyList()
+                val sleepingZzz = zNodes.count { it.text?.toString()?.trim()?.equals("z", ignoreCase = true) == true } >= 2
+                if (sleepingZzz || zNodes.isNotEmpty()) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                        val tapPath = Path().apply { moveTo(154f, 120f) }
+                        val gesture = GestureDescription.Builder()
+                            .addStroke(GestureDescription.StrokeDescription(tapPath, 0L, 55L))
+                            .build()
+                        val dispatched = svc.dispatchGesture(gesture, null, null)
+                        Log.i(TAG, "Lily face in Zzz sleep -> dispatched center wake tap (154,120) -> $dispatched")
+                        if (dispatched) return true
+                    }
+                    val clicked = clickFirstFullScreenNode(root)
+                    Log.i(TAG, "Lily face in Zzz sleep -> fallback ACTION_CLICK -> $clicked")
+                    return clicked
+                }
                 false
             } catch (e: Throwable) {
-                Log.w(TAG, "clickLilyConnectIfVisible warning: ${e.message}")
+                Log.w(TAG, "wakeLilyIfSleeping warning: ${e.message}")
                 false
             }
+        }
+
+        private fun hasExactTextNode(node: AccessibilityNodeInfo?, target: String): Boolean {
+            if (node == null) return false
+            if (node.text?.toString()?.trim() == target) return true
+            for (i in 0 until node.childCount) {
+                if (hasExactTextNode(node.getChild(i), target)) return true
+            }
+            return false
+        }
+
+        private fun hasContentDesc(node: AccessibilityNodeInfo?, target: String): Boolean {
+            if (node == null) return false
+            if (node.contentDescription?.toString()?.trim()?.equals(target, ignoreCase = true) == true) return true
+            for (i in 0 until node.childCount) {
+                if (hasContentDesc(node.getChild(i), target)) return true
+            }
+            return false
+        }
+
+        private fun clickFirstFullScreenNode(node: AccessibilityNodeInfo?): Boolean {
+            if (node == null) return false
+            if (node.isClickable) {
+                if (node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            }
+            for (i in 0 until node.childCount) {
+                if (clickFirstFullScreenNode(node.getChild(i))) return true
+            }
+            return false
         }
 
         fun toggleLilyAndMenu(context: android.content.Context) {

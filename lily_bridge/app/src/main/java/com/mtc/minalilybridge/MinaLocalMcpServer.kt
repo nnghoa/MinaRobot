@@ -252,7 +252,7 @@ class MinaLocalMcpServer(
                         val info = JSONObject()
                             .put("status", "ok")
                             .put("service", "MinaLilyBridge")
-                            .put("version", "1.2.5")
+                            .put("version", "1.2.6")
                             .put("robotName", MinaTutorCatalog.ROBOT_NAME)
                             .put("ownerName", MinaTutorCatalog.OWNER_NAME)
                             .put("mcpEndpoint", "http://127.0.0.1:$PORT/mcp")
@@ -356,7 +356,7 @@ class MinaLocalMcpServer(
         }
         if (rawQuery.isNotBlank()) {
             val norm = MinaTutorCatalog.normalize(rawQuery)
-            if (norm == "list" || norm == "danh sach" || norm == "tat ca" || norm == "18 gia su") {
+            if (norm == "list" || norm == "danh sach" || norm == "tat ca" || norm == "18 gia su" || norm == "19 gia su") {
                 return MinaTutorCatalog.buildDirectoryText(MinaTutorCatalog.getActive(appContext).id)
             }
             val matched = MinaTutorCatalog.findBestMatch(rawQuery)
@@ -367,11 +367,7 @@ class MinaLocalMcpServer(
             }
         }
         val active = MinaTutorCatalog.getActive(appContext)
-        return buildString {
-            append(MinaTutorCatalog.buildRoleInstruction(active, switchedByVoice = false))
-            append("\n\n")
-            append(MinaTutorCatalog.buildDirectoryText(active.id))
-        }
+        return MinaTutorCatalog.buildVoiceAwareHttpPrompt(active)
     }
 
     private fun withPersonaContext(reply: String): String {
@@ -529,7 +525,7 @@ class MinaLocalMcpServer(
                                 "serverInfo",
                                 JSONObject()
                                     .put("name", "MinaLilyBridge")
-                                    .put("version", "1.2.5")
+                                    .put("version", "1.2.6")
                             )
                     )
             }

@@ -30,10 +30,11 @@ class LilyHomeActivity : Activity() {
     }
 
     private fun routeToLilyChat() {
-        // 1. Đảm bảo dịch vụ nền MCP (18 Gia sư, Kho Nhạc, Nguồn & Nút nổi) luôn hoạt động
+        // 1. Đảm bảo dịch vụ nền MCP luôn hoạt động và tạm nhường Mic 6s để Lily khởi động lần đầu không bị lỗi AudioRecord -38
         try {
             val svc = Intent(this, MinaBridgeService::class.java).apply {
-                action = MinaBridgeService.ACTION_APPLY_ROTATION_LOCK
+                action = MinaBridgeService.ACTION_YIELD_30S
+                putExtra("yield_ms", 6000L)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(svc)
