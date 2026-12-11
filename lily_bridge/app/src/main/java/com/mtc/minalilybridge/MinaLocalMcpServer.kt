@@ -17,6 +17,7 @@ import android.provider.Settings
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
 import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
 import java.io.InputStreamReader
@@ -115,20 +116,36 @@ class MinaLocalMcpServer(
         return musicLibrary.stop()
     }
 
+    private fun readHttpLine(input: BufferedInputStream): String? {
+        val baos = ByteArrayOutputStream(128)
+        var gotAny = false
+        while (true) {
+            val b = input.read()
+            if (b == -1) {
+                return if (gotAny) baos.toString("UTF-8") else null
+            }
+            gotAny = true
+            if (b == '\n'.code) break
+            if (b != '\r'.code) baos.write(b)
+            if (baos.size() > 16384) break
+        }
+        return baos.toString("UTF-8")
+    }
+
     private fun handleClient(socket: Socket) {
         socket.use { sock ->
             sock.soTimeout = 10000
-            val reader = BufferedReader(InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8))
+            val input = BufferedInputStream(sock.getInputStream())
             val out = sock.getOutputStream()
 
-            val requestLine = reader.readLine() ?: return
+            val requestLine = readHttpLine(input) ?: return
             val parts = requestLine.split(" ")
             val method = parts.getOrNull(0)?.uppercase() ?: "GET"
             val path = parts.getOrNull(1) ?: "/"
 
             var contentLength = 0
             while (true) {
-                val hdr = reader.readLine() ?: break
+                val hdr = readHttpLine(input) ?: break
                 if (hdr.isEmpty()) break
                 if (hdr.lowercase().startsWith("content-length:")) {
                     contentLength = hdr.substringAfter(":").trim().toIntOrNull() ?: 0
@@ -143,14 +160,15 @@ class MinaLocalMcpServer(
             val route = path.substringBefore("?")
             val q = parseQuery(path.substringAfter("?", ""))
             val bodyStr = if (contentLength > 0) {
-                val bodyChars = CharArray(contentLength.coerceIn(0, 262144))
+                val targetBytes = contentLength.coerceIn(0, 262144)
+                val bodyBytes = ByteArray(targetBytes)
                 var totalRead = 0
-                while (totalRead < bodyChars.size) {
-                    val n = reader.read(bodyChars, totalRead, bodyChars.size - totalRead)
+                while (totalRead < targetBytes) {
+                    val n = input.read(bodyBytes, totalRead, targetBytes - totalRead)
                     if (n <= 0) break
                     totalRead += n
                 }
-                String(bodyChars, 0, totalRead).trim()
+                String(bodyBytes, 0, totalRead, StandardCharsets.UTF_8).trim()
             } else {
                 ""
             }
@@ -263,7 +281,7 @@ class MinaLocalMcpServer(
                         val info = JSONObject()
                             .put("status", "ok")
                             .put("service", "MinaLilyBridge")
-                            .put("version", "1.3.3")
+                            .put("version", "1.3.4")
                             .put("robotName", MinaTutorCatalog.ROBOT_NAME)
                             .put("ownerName", MinaTutorCatalog.OWNER_NAME)
                             .put("mcpEndpoint", "http://127.0.0.1:$PORT/mcp")

@@ -57,7 +57,7 @@ class MinaBridgeService : Service() {
         private const val TAG = "MinaBridgeSvc"
         private const val NOTIF_CHANNEL_ID = "mina_lily_bridge_channel"
         private const val NOTIF_ID = 1808
-        private const val CURRENT_KW_SCHEMA_VERSION = 12
+        private const val CURRENT_KW_SCHEMA_VERSION = 13
 
         const val PREFS_NAME = "mina_lily_bridge_prefs"
         const val KEY_ENABLED = "listening_enabled"
@@ -141,6 +141,16 @@ n ǐ t ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
 h āi k ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
 h āi k ào h é :2.8 #0.055 @Hi_Thỏ_Khờ
 āi k ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
+y ī t ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
+y ī t ào h é :2.8 #0.055 @Hi_Thỏ_Khờ
+y ī t ǎo h ē :2.8 #0.055 @Hi_Thỏ_Khờ
+y ī d ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
+y ī k ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
+y ī t ào k è :2.8 #0.055 @Hi_Thỏ_Khờ
+y í t ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
+y ì t ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
+y ī h ǎo h ē :2.8 #0.055 @Hi_Thỏ_Khờ
+y ī h ǎo h é :2.8 #0.055 @Hi_Thỏ_Khờ
 h ǎo h ē ēi :2.9 #0.045 @Thỏ_Khờ_ơi
 h ǎo h é ēi :2.9 #0.045 @Thỏ_Khờ_ơi
 h ǎo k è ēi :2.9 #0.045 @Thỏ_Khờ_ơi
@@ -148,6 +158,10 @@ h ǎo h ē er :2.9 #0.045 @Thỏ_Khờ_ơi
 h ǎo h ē ér :2.9 #0.045 @Thỏ_Khờ_ơi
 h ǎo h ēi :2.8 #0.055 @Thỏ_Khờ_ơi
 h ǎo h éi :2.8 #0.055 @Thỏ_Khờ_ơi
+t ā y ào h é ā y ī :2.9 #0.045 @Thỏ_Khờ_ơi
+t ā y ào h ē ā y ī :2.9 #0.045 @Thỏ_Khờ_ơi
+y ào h é ā y ī :2.8 #0.050 @Thỏ_Khờ_ơi
+y ào h ē ā y ī :2.8 #0.050 @Thỏ_Khờ_ơi
 t ào h é ā y ī :2.9 #0.045 @Thỏ_Khờ_ơi
 t ào h ē ā y ī :2.9 #0.045 @Thỏ_Khờ_ơi
 t ào h é āi :2.8 #0.055 @Thỏ_Khờ_ơi
@@ -169,6 +183,14 @@ q iāo t òu h é :2.7 #0.060 @Chào_Thỏ_Khờ
 q iáo t ào h é :2.7 #0.060 @Chào_Thỏ_Khờ
 ch áo t òu h é :2.7 #0.060 @Chào_Thỏ_Khờ
 q iāo k è h é :2.7 #0.060 @Chào_Thỏ_Khờ
+q iāo k è h ē :2.7 #0.060 @Chào_Thỏ_Khờ
+q iáo k è h ē :2.7 #0.060 @Chào_Thỏ_Khờ
+q iǎng k è h ē :2.7 #0.060 @Chào_Thỏ_Khờ
+q iǎng k è h é :2.7 #0.060 @Chào_Thỏ_Khờ
+q iǎng t ào h ē :2.7 #0.060 @Chào_Thỏ_Khờ
+q iǎng t ào h é :2.7 #0.060 @Chào_Thỏ_Khờ
+q iǎng h ǎo h ē :2.7 #0.060 @Chào_Thỏ_Khờ
+j iǎng k è h ē :2.7 #0.060 @Chào_Thỏ_Khờ
 q iāo h ǎo h é :2.7 #0.060 @Chào_Thỏ_Khờ
 q iāo t ào h ē :2.7 #0.060 @Chào_Thỏ_Khờ
 q iāo d ào k è :2.7 #0.060 @Chào_Thỏ_Khờ
