@@ -30,7 +30,12 @@ jobs:
 
       - name: Build Pure Native Release APK (armeabi-v7a)
         run: |
-          gradle -p lily_bridge assembleRelease --no-daemon --stacktrace
+          set -o pipefail
+          if ! gradle -p lily_bridge assembleRelease --no-daemon --stacktrace 2>&1 | tee build_out.log; then
+            ERR=$(grep -E "^e: |FAILURE:|What went wrong:|Caused by:" build_out.log | head -n 12 | tr '\n' ' ')
+            echo "::error::Gradle failed: $ERR"
+            exit 1
+          fi
           cp lily_bridge/app/build/outputs/apk/release/app-release.apk Mina_Lily_Bridge_v1.3.2_release.apk
           ls -lh Mina_Lily_Bridge_v1.3.2_release.apk
 

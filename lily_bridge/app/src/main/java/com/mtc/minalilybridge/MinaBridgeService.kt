@@ -1809,15 +1809,15 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                                             "Detected stuck Lily WebSocket (state=$lilyWsState, txQueue=${qKb}KB, rto=${ws.maxRto}) -> stopping stuck listening session!"
                                         )
                                         MinaPowerAccessibilityService.stopStuckLilyListening()
-                                        val warnMsg = if (isWedgedWifi) {
-                                            "⚠️ Wi-Fi rớt gói lớn (${qKb}KB tắc nghẽn) -> đã ngắt phiên treo của Lily!"
+                                        if (isWedgedWifi) {
+                                            val warnMsg = "⚠️ Wi-Fi rớt gói lớn (${qKb}KB tắc nghẽn) -> đã ngắt phiên treo của Lily!"
+                                            mainHandler.post {
+                                                Toast.makeText(applicationContext, warnMsg, Toast.LENGTH_LONG).show()
+                                            }
+                                            updateState(STATE_YIELDED, warnMsg)
                                         } else {
-                                            "⚠️ Mất kết nối máy chủ Lily -> đã giải phóng Mic cho Thỏ Khờ!"
+                                            updateState(STATE_YIELDED, "Phiên Lily đã kết thúc -> giải phóng Mic cho Thỏ Khờ...")
                                         }
-                                        mainHandler.post {
-                                            Toast.makeText(applicationContext, warnMsg, Toast.LENGTH_LONG).show()
-                                        }
-                                        updateState(STATE_YIELDED, warnMsg)
                                     }
                                 } else {
                                     stalledWsSinceMs = 0L

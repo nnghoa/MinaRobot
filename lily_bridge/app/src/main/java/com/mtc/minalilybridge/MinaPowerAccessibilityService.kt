@@ -154,24 +154,25 @@ class MinaPowerAccessibilityService : AccessibilityService() {
          */
         fun putFreshLilyToSleepAfterRecycle() {
             val scheduledAt = System.currentTimeMillis()
-            fun trySleepIfStillIdle(attemptLabel: String) {
-                if (lastUserWakeMs >= scheduledAt) {
-                    Log.i(TAG, "putFreshLilyToSleepAfterRecycle($attemptLabel) skipped: user woke Lily")
-                    return
-                }
-                val s = instanceRef?.get() ?: return
-                val root = safeRoot(s) ?: return
-                if (root.packageName?.toString() != MinaBridgeService.LILY_PKG) return
-                if (!isLilyActivelyConnected(root)) {
-                    Log.i(TAG, "putFreshLilyToSleepAfterRecycle($attemptLabel): Lily already idle/sleeping")
-                    vipSwitchActiveUntilMs = 0L
-                    return
-                }
-                Log.i(TAG, "putFreshLilyToSleepAfterRecycle($attemptLabel): stopping cold-start auto-connect so 'Hi Thỏ Khờ' can listen")
-                stopStuckLilyListening(bypassGrace = true)
+            mainHandler.postDelayed({ trySleepFreshLilyIfIdle(scheduledAt, "3.8s") }, 3_800L)
+            mainHandler.postDelayed({ trySleepFreshLilyIfIdle(scheduledAt, "6.0s") }, 6_000L)
+        }
+
+        private fun trySleepFreshLilyIfIdle(scheduledAt: Long, attemptLabel: String) {
+            if (lastUserWakeMs >= scheduledAt) {
+                Log.i(TAG, "putFreshLilyToSleepAfterRecycle($attemptLabel) skipped: user woke Lily")
+                return
             }
-            mainHandler.postDelayed({ trySleepIfStillIdle("3.8s") }, 3_800L)
-            mainHandler.postDelayed({ trySleepIfStillIdle("6.0s") }, 6_000L)
+            val s = instanceRef?.get() ?: return
+            val root = safeRoot(s) ?: return
+            if (root.packageName?.toString() != MinaBridgeService.LILY_PKG) return
+            if (!isLilyActivelyConnected(root)) {
+                Log.i(TAG, "putFreshLilyToSleepAfterRecycle($attemptLabel): Lily already idle/sleeping")
+                vipSwitchActiveUntilMs = 0L
+                return
+            }
+            Log.i(TAG, "putFreshLilyToSleepAfterRecycle($attemptLabel): stopping cold-start auto-connect so 'Hi Thỏ Khờ' can listen")
+            stopStuckLilyListening(bypassGrace = true)
         }
 
         /**
