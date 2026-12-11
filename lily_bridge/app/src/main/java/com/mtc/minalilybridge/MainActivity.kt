@@ -124,13 +124,15 @@ class MainActivity : Activity() {
         head: String? = null,
         durationMs: Long = 1000L,
         musicAction: String? = null,
-        category: String? = null
+        category: String? = null,
+        yieldMs: Long? = null
     ) {
         val svc = Intent(this, MinaBridgeService::class.java).setAction(action).apply {
             if (move != null) putExtra("move", move)
             if (head != null) putExtra("head", head)
             if (musicAction != null) putExtra("music_action", musicAction)
             if (category != null) putExtra("category", category)
+            if (yieldMs != null) putExtra("yield_ms", yieldMs)
             putExtra("durationMs", durationMs)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -257,6 +259,48 @@ class MainActivity : Activity() {
             rowQuick,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(5)
+            }
+        )
+
+        val rowVipVoice = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val btnVipMoHon = Button(this).apply {
+            text = "🎙️ VIP Mỏ Hỗn"
+            textSize = 9.5f
+            typeface = Typeface.DEFAULT_BOLD
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = roundedBg(Color.parseColor("#E11D48"), radiusDp = 6)
+            setOnClickListener {
+                MinaTutorCatalog.setActive(this@MainActivity, "mo_hon")
+                MinaPowerAccessibilityService.extendVipSwitchGrace(14_000L)
+                sendServiceAction(MinaBridgeService.ACTION_YIELD_30S, yieldMs = 12_000L)
+                Toast.makeText(this@MainActivity, "Đang bật giọng VIP Lily mỏ hỗn...", Toast.LENGTH_SHORT).show()
+                MinaPowerAccessibilityService.switchLilyVipAssistant("Lily mỏ hỗn")
+            }
+        }
+        rowVipVoice.addView(btnVipMoHon, LinearLayout.LayoutParams(0, dp(28), 1f).apply { rightMargin = dp(4) })
+
+        val btnVipThoKho = Button(this).apply {
+            text = "🐰 Về Thỏ Khờ"
+            textSize = 9.5f
+            typeface = Typeface.DEFAULT_BOLD
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = roundedBg(Color.parseColor("#0284C7"), radiusDp = 6)
+            setOnClickListener {
+                MinaTutorCatalog.setActive(this@MainActivity, MinaTutorCatalog.DEFAULT_ID)
+                MinaPowerAccessibilityService.extendVipSwitchGrace(14_000L)
+                sendServiceAction(MinaBridgeService.ACTION_YIELD_30S, yieldMs = 12_000L)
+                Toast.makeText(this@MainActivity, "Đang quay về Thỏ Khờ (Cấu hình chính)...", Toast.LENGTH_SHORT).show()
+                MinaPowerAccessibilityService.switchLilyVipAssistant("Cấu hình chính")
+            }
+        }
+        rowVipVoice.addView(btnVipThoKho, LinearLayout.LayoutParams(0, dp(28), 1f))
+
+        activeCard.addView(
+            rowVipVoice,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(4)
             }
         )
         root.addView(
@@ -552,8 +596,9 @@ class MainActivity : Activity() {
 
         // 6. Chân trang địa chỉ MCP gắn vào Lily
         val tvMcpInfo = TextView(this).apply {
-            text = "Link MCP gắn vào Lily v1.2.7 (🐰 Thỏ Khờ của chị Mina kute dễ thương xinh đẹp):\n" +
-                "• MCP Chuẩn: http://127.0.0.1:${MinaLocalMcpServer.PORT}/mcp\n" +
+            text = "Link MCP gắn vào Lily v1.2.8 (🐰 Thỏ Khờ của chị Mina kute dễ thương xinh đẹp):\n" +
+                "• Đổi giọng VIP Mỏ Hỗn: http://127.0.0.1:${MinaLocalMcpServer.PORT}/vip/mo_hon\n" +
+                "• Quay về Thỏ Khờ: http://127.0.0.1:${MinaLocalMcpServer.PORT}/vip/tho_kho\n" +
                 "• Nhân vật & 18 Gia sư: http://127.0.0.1:${MinaLocalMcpServer.PORT}/tutor\n" +
                 "• Kho Nhạc Nền: http://127.0.0.1:${MinaLocalMcpServer.PORT}/music\n" +
                 "• Nguồn & Pin: http://127.0.0.1:${MinaLocalMcpServer.PORT}/power\n" +

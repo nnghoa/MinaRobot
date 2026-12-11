@@ -161,6 +161,14 @@ class MinaLocalMcpServer(
             }
 
             // 1. Endpoint HTTP Truy vấn / RSS cho Lily v3.1.2 (18 Gia sư & Điều khiển Robot)
+            if (route == "/vip" || route.startsWith("/vip/")) {
+                val pathTarget = if (route.startsWith("/vip/")) {
+                    URLDecoder.decode(route.removePrefix("/vip/"), "UTF-8").trim('/')
+                } else ""
+                val replyText = handleHttpVipSwitchQuery(pathTarget, q, bodyStr)
+                writeHttpResponse(out, 200, "text/plain; charset=utf-8", replyText)
+                return
+            }
             if (route == "/tutor" || route.startsWith("/tutor/")) {
                 val pathSlug = if (route.startsWith("/tutor/")) {
                     URLDecoder.decode(route.removePrefix("/tutor/"), "UTF-8").trim('/')
@@ -252,12 +260,13 @@ class MinaLocalMcpServer(
                         val info = JSONObject()
                             .put("status", "ok")
                             .put("service", "MinaLilyBridge")
-                            .put("version", "1.2.7")
+                            .put("version", "1.2.8")
                             .put("robotName", MinaTutorCatalog.ROBOT_NAME)
                             .put("ownerName", MinaTutorCatalog.OWNER_NAME)
                             .put("mcpEndpoint", "http://127.0.0.1:$PORT/mcp")
                             .put("personaEndpoint", "http://127.0.0.1:$PORT/persona")
                             .put("tutorEndpoint", "http://127.0.0.1:$PORT/tutor")
+                            .put("vipEndpoint", "http://127.0.0.1:$PORT/vip")
                             .put("musicEndpoint", "http://127.0.0.1:$PORT/music")
                             .put("powerEndpoint", "http://127.0.0.1:$PORT/power")
                             .put("robotEndpoint", "http://127.0.0.1:$PORT/robot")
@@ -348,6 +357,82 @@ class MinaLocalMcpServer(
         appContext.sendBroadcast(
             Intent(MinaBridgeService.ACTION_UI_UPDATE).setPackage(appContext.packageName)
         )
+    }
+
+    private fun resolveVipAssistantTarget(rawQuery: String): Pair<String, String> {
+        val norm = MinaTutorCatalog.normalize(rawQuery)
+        return when {
+            norm.contains("mo hon") || norm == "mohon" || norm.contains("lem linh") ->
+                Pair("Lily mỏ hỗn", "mo_hon")
+            norm.isEmpty() || norm.contains("tho kho") || norm.contains("cau hinh chinh") ||
+                norm == "chinh" || norm == "reset" || norm == "mac dinh" || norm == "ve chinh" ->
+                Pair("Cấu hình chính", "tro_ly_chinh")
+            norm.contains("than thien") -> Pair("Lily thân thiện", "tro_ly_chinh")
+            norm.contains("nam minh") -> Pair("Nam Minh", "ban_dong_hanh")
+            norm.contains("tieng anh") || norm == "anh" || norm.contains("minh") ->
+                Pair("Thầy Minh", "gia_su_tieng_anh")
+            norm.contains("vat ly") || norm == "ly" || norm.contains("hung") ->
+                Pair("Thầy Hùng", "gia_su_vat_ly")
+            norm.contains("ngu van") || norm == "van" || norm.contains("xuan") ->
+                Pair("Cô Xuân", "gia_su_van")
+            norm.contains("lich su") || norm == "su" || norm.contains("khoa") ->
+                Pair("Thầy Khoa", "gia_su_su_dia")
+            norm.contains("dia ly") || norm == "dia" || norm.contains("trung") ->
+                Pair("Thầy Trung", "gia_su_su_dia")
+            norm.contains("am nhac") || norm.contains("duy") ->
+                Pair("Thầy Duy", "ban_tam_su")
+            norm.contains("tieng han") || norm == "han" || norm.contains("kim") ->
+                Pair("Cô Kim", "gia_su_tieng_han")
+            norm.contains("toan thpt") || norm.contains("phong") ->
+                Pair("Thầy Phong", "gia_su_toan")
+            norm.contains("toan") || norm.contains("khang") ->
+                Pair("Thầy Khang", "gia_su_toan")
+            norm.contains("hoa") || norm.contains("toan hoa") ->
+                Pair("Thầy Toàn", "gia_su_hoa_hoc")
+            norm.contains("sinh") || norm.contains("hai") ->
+                Pair("Thầy Hải", "gia_su_sinh_hoc")
+            norm.contains("tin") || norm.contains("lap trinh") || norm.contains("kien") ->
+                Pair("Trung Kiên", "gia_su_tin_hoc")
+            norm.contains("bac si") || norm.contains("tuan") ->
+                Pair("Bác sĩ Tuấn", "bac_si_tuan")
+            else -> Pair(rawQuery.trim(), "")
+        }
+    }
+
+    private fun handleHttpVipSwitchQuery(pathTarget: String, q: Map<String, String>, bodyStr: String): String {
+        val raw = pathTarget.ifBlank {
+            extractQueryParam(q, bodyStr, listOf("target", "assistant", "voice", "name", "q", "query", "text"))
+        }
+        val (displayName, tutorId) = resolveVipAssistantTarget(raw)
+        if (tutorId.isNotEmpty()) {
+            MinaTutorCatalog.setActive(appContext, tutorId)
+            notifyUiChanged()
+        }
+        val delayMs = (q["delay"]?.toLongOrNull() ?: 1200L).coerceIn(0L, 4000L)
+
+        // Nhường Mic ngay 12s để Lily VIP chuyển trợ lý & mở AudioRecord mới không bao giờ bị lỗi -38
+        MinaPowerAccessibilityService.extendVipSwitchGrace(14_000L)
+        val yieldSvc = Intent(appContext, MinaBridgeService::class.java)
+            .setAction(MinaBridgeService.ACTION_YIELD_30S)
+            .putExtra("yield_ms", 12_000L)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                appContext.startForegroundService(yieldSvc)
+            } else {
+                appContext.startService(yieldSvc)
+            }
+        } catch (_: Throwable) {
+        }
+
+        mainHandler.postDelayed({
+            MinaPowerAccessibilityService.switchLilyVipAssistant(displayName)
+        }, delayMs)
+
+        return if (displayName == "Cấu hình chính") {
+            "Đang chuyển về robot Thỏ Khờ (Cấu hình chính) cho chị Mina ngay bây giờ. Hãy nói ngắn 1 câu: Quay về Thỏ Khờ ngay đây ạ!"
+        } else {
+            "Đang chuyển sang giọng trợ lý VIP '$displayName' trong Danh sách trợ lý ngay bây giờ. Hãy nói ngắn 1 câu: Dạ mời $displayName ra ngay đây ạ!"
+        }
     }
 
     private fun handleHttpTutorQuery(pathSlug: String, q: Map<String, String>, bodyStr: String): String {
@@ -525,7 +610,7 @@ class MinaLocalMcpServer(
                                 "serverInfo",
                                 JSONObject()
                                     .put("name", "MinaLilyBridge")
-                                    .put("version", "1.2.7")
+                                    .put("version", "1.2.8")
                             )
                     )
             }
@@ -770,6 +855,29 @@ class MinaLocalMcpServer(
         )
         arr.put(
             JSONObject()
+                .put("name", "mina_switch_vip_voice")
+                .put(
+                    "description",
+                    "Chuyển trực tiếp sang giọng Trợ lý VIP thật trong Danh sách trợ lý Lily (mo_hon -> Lily mỏ hỗn, tho_kho -> Cấu hình chính Thỏ Khờ, tieng_anh -> Thầy Minh, van -> Cô Xuân, toan -> Thầy Khang, ly -> Thầy Hùng, bac_si -> Bác sĩ Tuấn...)"
+                )
+                .put(
+                    "inputSchema",
+                    JSONObject()
+                        .put("type", "object")
+                        .put(
+                            "properties",
+                            JSONObject().put(
+                                "target",
+                                JSONObject()
+                                    .put("type", "string")
+                                    .put("description", "mo_hon, tho_kho, tieng_anh, toan, van, ly, hoa, sinh, su, dia, tin, han, bac_si")
+                            )
+                        )
+                        .put("required", JSONArray().put("target"))
+                )
+        )
+        arr.put(
+            JSONObject()
                 .put("name", "mina_visbot_dance")
                 .put("description", "Cho robot Visbot nhảy múa vui nhộn kết hợp xoay bánh xe và gật đầu")
                 .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject()))
@@ -830,6 +938,7 @@ class MinaLocalMcpServer(
                 musicLibrary.handleVoiceOrQuery(args.optString("action", "status"), "", duckForTtsMs = 1500L)
             )
             "mina_robot_power" -> handleHttpPowerQuery(args.optString("action", "battery_status"), emptyMap(), "")
+            "mina_switch_vip_voice" -> handleHttpVipSwitchQuery(args.optString("target", "tho_kho"), emptyMap(), "")
             "mina_visbot_dance" -> {
                 if (!VisbotMotorController.isInitialized) VisbotMotorController.init(appContext)
                 withPersonaContext(VisbotMotorController.dance())

@@ -364,7 +364,7 @@ object MinaTutorCatalog {
         return buildString {
             append("[ROBOT $ROBOT_NAME • CHỦ: $OWNER_NAME | KHÔNG xưng Lily]\n")
             append("Vai đang ghim: ${active.name}.\n")
-            append("LUẬT ĐỔI VAI NGAY: Nếu người dùng gọi bất kỳ vai nào bên dưới, hãy LẬP TỨC nhập vai và chào đúng vai đó ngay trong câu trả lời này (hoặc dùng self.profile.switch nếu muốn đổi giọng VIP như Lily mỏ hỗn / Thầy Minh / Cô Xuân / Thầy Khang / Thầy Phong):\n")
+            append("LUẬT ĐỔI VAI NGAY: Nếu người dùng gọi bất kỳ gia sư/nhân vật nào bên dưới, hãy LẬP TỨC nhập vai và chào ngắn đúng vai đó ngay trong câu trả lời này:\n")
             append("1.Thỏ Khờ(mặc định ngoan dễ thương) | ")
             append("2.Thỏ Khờ Lém Lỉnh/Mỏ Hỗn(dí dỏm hài hước sắc sảo Gen Z, rất quý chị Mina) | ")
             append("3.Thầy Thắng(Toán/Đại số) | 4.Cô Ngọc(Hình học) | 5.Cô Xuân(Ngữ văn) | ")
