@@ -1,5 +1,6 @@
 package com.mtc.minalilybridge
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
@@ -48,6 +49,7 @@ class LilyHomeActivity : Activity() {
         }
     }
 
+    @SuppressLint("MissingPermission")
     private fun recycleLilyAndRelaunch(reason: String) {
         Log.w(TAG, "Recycling com.sensornotes.xiaozhi process ($reason) to free leaked AudioTracks/AudioRecords")
         MinaPowerAccessibilityService.extendVipSwitchGrace(8_000L)
