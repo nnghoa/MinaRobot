@@ -552,7 +552,7 @@ class MainActivity : Activity() {
 
         // 6. Chân trang địa chỉ MCP gắn vào Lily
         val tvMcpInfo = TextView(this).apply {
-            text = "Link MCP gắn vào Lily v1.2.5 (🐰 Thỏ Khờ của chị Mina kute dễ thương xinh đẹp):\n" +
+            text = "Link MCP gắn vào Lily v1.2.7 (🐰 Thỏ Khờ của chị Mina kute dễ thương xinh đẹp):\n" +
                 "• MCP Chuẩn: http://127.0.0.1:${MinaLocalMcpServer.PORT}/mcp\n" +
                 "• Nhân vật & 18 Gia sư: http://127.0.0.1:${MinaLocalMcpServer.PORT}/tutor\n" +
                 "• Kho Nhạc Nền: http://127.0.0.1:${MinaLocalMcpServer.PORT}/music\n" +

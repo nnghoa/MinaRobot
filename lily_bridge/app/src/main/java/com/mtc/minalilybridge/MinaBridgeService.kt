@@ -1858,18 +1858,15 @@ T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
                         updateState(STATE_ERROR, "Không tìm thấy ứng dụng Lily ($LILY_PKG)")
                     }
                 }
-                // Đánh thức chắc chắn 100%: Nếu Lily đang ở gương mặt ngủ "z z z" (nơi launch.action bị bỏ qua ở SINGLE_TOP)
-                // hoặc màn hình Chat Hub chưa bấm "Kết nối", tự chạm nhẹ giữa gương mặt (154,120) sau 450ms (và dự phòng 1250ms).
+                // Đánh thức & tự phục hồi 100%: xử lý cả gương mặt ngủ "z z z", Chat Hub "Kết nối",
+                // lẫn gương mặt Mắt Trắng Trống (Lỗi kết nối ẩn sau RoboEyes). Bản thân wakeLilyIfSleeping()
+                // tự kiểm tra dấu "." / "Đang lắng nghe" / "Đang nói" để không bao giờ ngắt phiên đang hoạt động.
                 mainHandler.postDelayed({
-                    if (!hasExternalRecorder(-1)) {
-                        MinaPowerAccessibilityService.wakeLilyIfSleeping()
-                    }
+                    MinaPowerAccessibilityService.wakeLilyIfSleeping()
                 }, 450L)
                 mainHandler.postDelayed({
-                    if (!hasExternalRecorder(-1)) {
-                        MinaPowerAccessibilityService.wakeLilyIfSleeping()
-                    }
-                }, 1250L)
+                    MinaPowerAccessibilityService.wakeLilyIfSleeping()
+                }, 2000L)
             } catch (e: Throwable) {
                 Log.e(TAG, "Failed to launch Lily: ${e.message}")
             }
