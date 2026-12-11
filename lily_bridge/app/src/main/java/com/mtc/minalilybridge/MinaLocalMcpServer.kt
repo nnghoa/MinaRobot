@@ -260,7 +260,7 @@ class MinaLocalMcpServer(
                         val info = JSONObject()
                             .put("status", "ok")
                             .put("service", "MinaLilyBridge")
-                            .put("version", "1.2.9")
+                            .put("version", "1.3.0")
                             .put("robotName", MinaTutorCatalog.ROBOT_NAME)
                             .put("ownerName", MinaTutorCatalog.OWNER_NAME)
                             .put("mcpEndpoint", "http://127.0.0.1:$PORT/mcp")
@@ -475,6 +475,12 @@ class MinaLocalMcpServer(
         }
         val norm = MinaTutorCatalog.normalize(raw)
         val msg = when {
+            norm.contains("recycle") || norm.contains("lam moi") || norm.contains("restart lily") -> {
+                mainHandler.postDelayed({
+                    MinaPowerAccessibilityService.recycleLilyProcess(appContext, "Manual /power/recycle_lily")
+                }, 400L)
+                "Đang làm mới tiến trình Lily VIP (~1 giây) để giải phóng sạch bộ nhớ âm thanh AudioTrack/Mic."
+            }
             norm.contains("shutdown") || norm.contains("tat nguon") || norm.contains("tat may") || norm.contains("tat robot") || norm == "off" -> {
                 mainHandler.postDelayed({ onPowerOff() }, 1500L)
                 "Đang mở bảng Tắt nguồn gốc của Android ngay sau câu chào tạm biệt — chị Mina chạm 'Tắt nguồn' để tắt hẳn robot. Hãy xưng Thỏ Khờ chào tạm biệt chị Mina kute dễ thương xinh đẹp thật ngoan và ngắn gọn."
@@ -610,7 +616,7 @@ class MinaLocalMcpServer(
                                 "serverInfo",
                                 JSONObject()
                                     .put("name", "MinaLilyBridge")
-                                    .put("version", "1.2.9")
+                                    .put("version", "1.3.0")
                             )
                     )
             }

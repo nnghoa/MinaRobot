@@ -31,19 +31,19 @@ jobs:
       - name: Build Pure Native Release APK (armeabi-v7a)
         run: |
           gradle -p lily_bridge assembleRelease --no-daemon --stacktrace
-          cp lily_bridge/app/build/outputs/apk/release/app-release.apk Mina_Lily_Bridge_v1.2.9_release.apk
-          ls -lh Mina_Lily_Bridge_v1.2.9_release.apk
+          cp lily_bridge/app/build/outputs/apk/release/app-release.apk Mina_Lily_Bridge_v1.3.0_release.apk
+          ls -lh Mina_Lily_Bridge_v1.3.0_release.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Mina_Lily_Bridge_v1.2.9_release
-          path: Mina_Lily_Bridge_v1.2.9_release.apk
+          name: Mina_Lily_Bridge_v1.3.0_release
+          path: Mina_Lily_Bridge_v1.3.0_release.apk
 
       - name: Publish Release Asset for Direct Download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: lily-bridge-v1.2.9
-          name: "Mina Lily Bridge v1.2.9 (Zombie AudioRecord Auto-Healer + Full TTS Mic Yield + VIP Auto-Scroll-Up)"
-          files: Mina_Lily_Bridge_v1.2.9_release.apk
+          tag_name: lily-bridge-v1.3.0
+          name: "Mina Lily Bridge v1.3.0 (Auto-Recycle Lily Anti-ENOMEM -12 + Room-Calibrated VAD Gate + Tight Motor Thresholds)"
+          files: Mina_Lily_Bridge_v1.3.0_release.apk
           prerelease: false

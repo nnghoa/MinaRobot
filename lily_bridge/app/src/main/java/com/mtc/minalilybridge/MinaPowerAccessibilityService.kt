@@ -115,18 +115,44 @@ class MinaPowerAccessibilityService : AccessibilityService() {
         }
 
         /**
-         * Tự chữa lỗi rò rỉ zombie AudioRecord của Lily VIP v3.1.2:
-         * Khi "Trò chuyện ở tất cả màn hình" đang TẮT, chỉ cần chuyển thoáng qua "Quản lý MCP" 700ms
-         * rồi quay lại "Cuộc trò chuyện", Compose DisposableEffect của Lily sẽ đóng sạch AudioRecord bị kẹt
-         * trong < 1 giây để "Hi Thỏ Khờ" rảnh tay tiếp tục lắng nghe bình thường!
+         * Khởi động lại tiến trình Lily VIP cực mượt (~0.9s qua LilyHomeActivity nền đen)
+         * để giải phóng 100% AudioTrack bị rò rỉ (tránh lỗi AudioTrack status -12 ENOMEM câm tiếng sau ~14 phiên)
+         * lẫn AudioRecord bị kẹt zombie!
          */
-        fun healLilyZombieMic(): Boolean {
+        fun recycleLilyProcess(context: android.content.Context, reason: String): Boolean {
+            val now = System.currentTimeMillis()
+            if (isVipSwitchInProgress() || now - lastZombieHealMs < 20_000L) return false
+            lastZombieHealMs = now
+            extendVipSwitchGrace(8_500L)
+            Log.w(TAG, "Recycling Lily VIP process ($reason) via LilyHomeActivity")
+            return try {
+                val intent = Intent(context, LilyHomeActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                    putExtra(LilyHomeActivity.EXTRA_RECYCLE_LILY, true)
+                    putExtra(LilyHomeActivity.EXTRA_RECYCLE_REASON, reason)
+                }
+                context.startActivity(intent)
+                true
+            } catch (e: Throwable) {
+                Log.w(TAG, "recycleLilyProcess startActivity failed: ${e.message}")
+                false
+            }
+        }
+
+        /**
+         * Tự chữa lỗi rò rỉ zombie AudioRecord + AudioTrack của Lily VIP v3.1.2:
+         * Ưu tiên recycle tiến trình Lily mượt (~0.9s qua LilyHomeActivity) để giải phóng sạch cả AudioRecord lẫn 14 AudioTrack rác!
+         */
+        fun healLilyZombieMic(context: android.content.Context): Boolean {
+            if (recycleLilyProcess(context, "Zombie AudioRecord leak")) {
+                return true
+            }
             val now = System.currentTimeMillis()
             if (isVipSwitchInProgress() || now - lastZombieHealMs < 25_000L) return false
             val svc = instanceRef?.get() ?: return false
             lastZombieHealMs = now
             extendVipSwitchGrace(5_500L)
-            Log.w(TAG, "Healing Lily v3.1.2 zombie AudioRecord leak via Compose lifecycle flush (MCP -> Chat)")
+            Log.w(TAG, "Fallback healing Lily v3.1.2 zombie AudioRecord leak via Compose lifecycle flush (MCP -> Chat)")
 
             mainHandler.post {
                 val s = instanceRef?.get() ?: return@post

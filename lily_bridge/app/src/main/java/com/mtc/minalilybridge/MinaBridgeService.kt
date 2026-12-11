@@ -56,7 +56,7 @@ class MinaBridgeService : Service() {
         private const val TAG = "MinaBridgeSvc"
         private const val NOTIF_CHANNEL_ID = "mina_lily_bridge_channel"
         private const val NOTIF_ID = 1808
-        private const val CURRENT_KW_SCHEMA_VERSION = 11
+        private const val CURRENT_KW_SCHEMA_VERSION = 12
 
         const val PREFS_NAME = "mina_lily_bridge_prefs"
         const val KEY_ENABLED = "listening_enabled"
@@ -184,58 +184,58 @@ ch ào t ào h ē :2.7 #0.060 @Chào_Thỏ_Khờ
 CH AW1 T AO1 K ER1 :2.8 #0.055 @Chào_Thỏ_Khờ
 CH AW1 T AO1 HH ER1 :2.8 #0.055 @Chào_Thỏ_Khờ
 CH AW1 T AA1 K ER1 :2.8 #0.055 @Chào_Thỏ_Khờ
-h ǎo h ěn n ián w ēi :3.5 #0.012 @Motor_Forward
-h ǎo h ěn t iàn l ēn :3.4 #0.015 @Motor_Forward
-h ǎo h é t iàn l ēn :3.4 #0.015 @Motor_Forward
-h ǎo k è t iàn l ēn :3.4 #0.015 @Motor_Forward
-d ào k è t iàn l ēn :3.4 #0.015 @Motor_Forward
-t ào h ē t iàn l ēn :3.4 #0.015 @Motor_Forward
-T AO1 K ER1 T IY1 N L EH1 N :3.4 #0.015 @Motor_Forward
-d ào k ě n éng d ā y í :3.6 #0.008 @Motor_Backward
-d ào k ě l uì l ài :3.4 #0.015 @Motor_Backward
-d ào k è l uì l ài :3.4 #0.015 @Motor_Backward
-h ǎo h é l uì l ài :3.4 #0.015 @Motor_Backward
-h ǎo k è l uì l ài :3.4 #0.015 @Motor_Backward
-t ào h ē l uì l ài :3.4 #0.015 @Motor_Backward
-T AO1 K ER1 L UW1 Y L AY1 :3.4 #0.015 @Motor_Backward
-h ǎo h é g uān y ī j iā :3.5 #0.015 @Motor_Left
-h ǎo k è g uān y ī j iā :3.5 #0.015 @Motor_Left
-h ǎo h é g uāi zh ái :3.4 #0.015 @Motor_Left
-h ǎo k è g uāi zh ái :3.4 #0.015 @Motor_Left
-d ào k è g uāi zh ái :3.4 #0.015 @Motor_Left
-t ào h ē g uāi zh ái :3.4 #0.015 @Motor_Left
-T AO1 K ER1 K W AY1 CH AY1 :3.4 #0.015 @Motor_Left
-h ǎo k è h uān y ī f àn :3.5 #0.015 @Motor_Right
-h ǎo h é h uān y ī f àn :3.5 #0.015 @Motor_Right
-h ǎo h é g uāi f ǎi :3.4 #0.015 @Motor_Right
-h ǎo k è g uāi f ǎi :3.4 #0.015 @Motor_Right
-d ào k è g uāi f ǎi :3.4 #0.015 @Motor_Right
-t ào h ē g uāi f ǎi :3.4 #0.015 @Motor_Right
-T AO1 K ER1 K W AY1 F AY1 :3.4 #0.015 @Motor_Right
-d ào k è g ēn d ōu :3.4 #0.015 @Motor_Nod
-h ǎo h é g ēn d ōu :3.4 #0.015 @Motor_Nod
-h ǎo k è g ēn d ōu :3.4 #0.015 @Motor_Nod
-t ào h ē g ēn d ōu :3.4 #0.015 @Motor_Nod
-d ào k è g è d òu :3.4 #0.015 @Motor_Nod
-h ǎo h é g è d òu :3.4 #0.015 @Motor_Nod
-T AO1 K ER1 G AH1 T D AW1 :3.4 #0.015 @Motor_Nod
-h ǎo h ē n èi g uó :3.5 #0.012 @Motor_Dance
-h ǎo h é n èi g uó :3.5 #0.012 @Motor_Dance
-h ǎo k è n èi g uó :3.5 #0.012 @Motor_Dance
-d ào k è n èi g uó :3.5 #0.012 @Motor_Dance
-h ǎo h é n iá m uá :3.4 #0.015 @Motor_Dance
-h ǎo k è n iá m uá :3.4 #0.015 @Motor_Dance
-d ào k è n iá m uá :3.4 #0.015 @Motor_Dance
-t ào h ē n iá m uá :3.4 #0.015 @Motor_Dance
-T AO1 K ER1 N AY1 M UW1 AA0 :3.4 #0.015 @Motor_Dance
-h ǎo g è zh ēn d e :3.4 #0.015 @Thỏ_Khờ_dừng_lại
-h ǎo h é zh ēn d e :3.4 #0.015 @Thỏ_Khờ_dừng_lại
-h ǎo k è zh ēn d e :3.4 #0.015 @Thỏ_Khờ_dừng_lại
-h ǎo h é y íng l ài :3.4 #0.015 @Thỏ_Khờ_dừng_lại
-h ǎo k è y íng l ài :3.4 #0.015 @Thỏ_Khờ_dừng_lại
-d ào k è y íng l ài :3.4 #0.015 @Thỏ_Khờ_dừng_lại
-t ào h ē y íng l ài :3.4 #0.015 @Thỏ_Khờ_dừng_lại
-T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
+h ǎo h ěn n ián w ēi :2.5 #0.095 @Motor_Forward
+h ǎo h ěn t iàn l ēn :2.5 #0.095 @Motor_Forward
+h ǎo h é t iàn l ēn :2.5 #0.095 @Motor_Forward
+h ǎo k è t iàn l ēn :2.5 #0.095 @Motor_Forward
+d ào k è t iàn l ēn :2.5 #0.095 @Motor_Forward
+t ào h ē t iàn l ēn :2.5 #0.095 @Motor_Forward
+T AO1 K ER1 T IY1 N L EH1 N :2.5 #0.095 @Motor_Forward
+d ào k ě n éng d ā y í :2.5 #0.095 @Motor_Backward
+d ào k ě l uì l ài :2.5 #0.095 @Motor_Backward
+d ào k è l uì l ài :2.5 #0.095 @Motor_Backward
+h ǎo h é l uì l ài :2.5 #0.095 @Motor_Backward
+h ǎo k è l uì l ài :2.5 #0.095 @Motor_Backward
+t ào h ē l uì l ài :2.5 #0.095 @Motor_Backward
+T AO1 K ER1 L UW1 Y L AY1 :2.5 #0.095 @Motor_Backward
+h ǎo h é g uān y ī j iā :2.5 #0.095 @Motor_Left
+h ǎo k è g uān y ī j iā :2.5 #0.095 @Motor_Left
+h ǎo h é g uāi zh ái :2.5 #0.095 @Motor_Left
+h ǎo k è g uāi zh ái :2.5 #0.095 @Motor_Left
+d ào k è g uāi zh ái :2.5 #0.095 @Motor_Left
+t ào h ē g uāi zh ái :2.5 #0.095 @Motor_Left
+T AO1 K ER1 K W AY1 CH AY1 :2.5 #0.095 @Motor_Left
+h ǎo k è h uān y ī f àn :2.5 #0.095 @Motor_Right
+h ǎo h é h uān y ī f àn :2.5 #0.095 @Motor_Right
+h ǎo h é g uāi f ǎi :2.5 #0.095 @Motor_Right
+h ǎo k è g uāi f ǎi :2.5 #0.095 @Motor_Right
+d ào k è g uāi f ǎi :2.5 #0.095 @Motor_Right
+t ào h ē g uāi f ǎi :2.5 #0.095 @Motor_Right
+T AO1 K ER1 K W AY1 F AY1 :2.5 #0.095 @Motor_Right
+d ào k è g ēn d ōu :2.5 #0.095 @Motor_Nod
+h ǎo h é g ēn d ōu :2.5 #0.095 @Motor_Nod
+h ǎo k è g ēn d ōu :2.5 #0.095 @Motor_Nod
+t ào h ē g ēn d ōu :2.5 #0.095 @Motor_Nod
+d ào k è g è d òu :2.5 #0.095 @Motor_Nod
+h ǎo h é g è d òu :2.5 #0.095 @Motor_Nod
+T AO1 K ER1 G AH1 T D AW1 :2.5 #0.095 @Motor_Nod
+h ǎo h ē n èi g uó :2.5 #0.095 @Motor_Dance
+h ǎo h é n èi g uó :2.5 #0.095 @Motor_Dance
+h ǎo k è n èi g uó :2.5 #0.095 @Motor_Dance
+d ào k è n èi g uó :2.5 #0.095 @Motor_Dance
+h ǎo h é n iá m uá :2.5 #0.095 @Motor_Dance
+h ǎo k è n iá m uá :2.5 #0.095 @Motor_Dance
+d ào k è n iá m uá :2.5 #0.095 @Motor_Dance
+t ào h ē n iá m uá :2.5 #0.095 @Motor_Dance
+T AO1 K ER1 N AY1 M UW1 AA0 :2.5 #0.095 @Motor_Dance
+h ǎo g è zh ēn d e :2.5 #0.095 @Thỏ_Khờ_dừng_lại
+h ǎo h é zh ēn d e :2.5 #0.095 @Thỏ_Khờ_dừng_lại
+h ǎo k è zh ēn d e :2.5 #0.095 @Thỏ_Khờ_dừng_lại
+h ǎo h é y íng l ài :2.5 #0.095 @Thỏ_Khờ_dừng_lại
+h ǎo k è y íng l ài :2.5 #0.095 @Thỏ_Khờ_dừng_lại
+d ào k è y íng l ài :2.5 #0.095 @Thỏ_Khờ_dừng_lại
+t ào h ē y íng l ài :2.5 #0.095 @Thỏ_Khờ_dừng_lại
+T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
 """.trimIndent() + "\n"
 
         @Volatile
@@ -1203,11 +1203,11 @@ T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
             prefs.edit()
                 .putInt(KEY_KW_SCHEMA_VER, CURRENT_KW_SCHEMA_VERSION)
                 .putInt(KEY_MIC_ROUTE, 2)
-                .putInt(KEY_SW_GAIN_X10, 25)
+                .putInt(KEY_SW_GAIN_X10, 15)
                 .putFloat(KEY_SCORE, 2.6f)
                 .putFloat(KEY_THRESHOLD, 0.065f)
                 .apply()
-            Log.i(TAG, "Upgraded keywords/audio schema to v$CURRENT_KW_SCHEMA_VERSION (Hi Tho Kho calibrated + right_ADC3 + 2.5x room gain)")
+            Log.i(TAG, "Upgraded keywords/audio schema to v$CURRENT_KW_SCHEMA_VERSION (Hi Tho Kho calibrated + right_ADC3 + 1.5x linear gain + low-threshold room VAD)")
         }
         return modelDir
     }
@@ -1436,7 +1436,7 @@ T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
                 var gateOpenFrames = 0
                 var gateOpen = true
                 isAudioGateOpen = true
-                val preRollSlots = 5 // 5 * 60ms = 300ms
+                val preRollSlots = 8 // 8 * 60ms = 480ms giữ trọn âm tiết đầu ("Hi" / "Thỏ") kể cả khi nói từ xa
                 val preRollBuf = Array(preRollSlots) { ShortArray(960) }
                 val preRollLens = IntArray(preRollSlots)
                 var preRollWriteIdx = 0
@@ -1526,28 +1526,29 @@ T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
                     framesSeen++
                     if (gateOpen) gateOpenFrames++ else gateOpenFrames = 0
                     if (noiseFloor <= 0f) {
-                        noiseFloor = meanAbs.coerceIn(20f, 1500f)
+                        noiseFloor = meanAbs.coerceIn(20f, 2200f)
                     } else if (!gateOpen || framesSeen <= 20) {
-                        // Học nhanh nền ồn phòng khi cổng đang ngủ (hoặc 1.2s đầu)
-                        if (meanAbs <= noiseFloor * 1.45f + 25f) {
-                            noiseFloor = (noiseFloor * 0.90f + meanAbs * 0.10f).coerceIn(20f, 1800f)
+                        // Học nền ồn phòng êm dịu khi cổng đang ngủ; KHÔNG để tiếng nói ngắn làm phồng noiseFloor
+                        if (meanAbs <= noiseFloor * 1.25f + 20f) {
+                            noiseFloor = (noiseFloor * 0.90f + meanAbs * 0.10f).coerceIn(20f, 2500f)
                         } else {
-                            noiseFloor = (noiseFloor * 0.996f + meanAbs * 0.004f).coerceIn(20f, 1800f)
+                            noiseFloor = (noiseFloor * 0.998f + meanAbs * 0.002f).coerceIn(20f, 2500f)
                         }
                     } else if (meanAbs < noiseFloor) {
-                        noiseFloor = (noiseFloor * 0.92f + meanAbs * 0.08f).coerceIn(20f, 1800f)
-                    } else if (gateOpenFrames > 40 && meanAbs < noiseFloor * 3.0f + 180f) {
-                        // Nếu phòng tăng độ ồn nền ổn định (quạt/máy lạnh) > 2.4s -> tự thích nghi chậm để cổng đóng lại tiết kiệm CPU
-                        noiseFloor = (noiseFloor * 0.985f + meanAbs * 0.015f).coerceIn(20f, 1800f)
+                        noiseFloor = (noiseFloor * 0.92f + meanAbs * 0.08f).coerceIn(20f, 2500f)
+                    } else if (gateOpenFrames > 55 && meanAbs < noiseFloor * 1.8f + 120f) {
+                        // Nếu quạt/máy lạnh tăng ổn định > 3.3s -> thích nghi nhẹ để cổng đóng nghỉ CPU
+                        noiseFloor = (noiseFloor * 0.985f + meanAbs * 0.015f).coerceIn(20f, 2500f)
                     }
                     lastNoiseFloor = noiseFloor.toInt()
 
-                    val openThresh = (noiseFloor * 1.75f + 55f).coerceAtLeast(100f)
-                    val keepThresh = (noiseFloor * 1.35f + 35f).coerceAtLeast(75f)
+                    // Ngưỡng mở cổng nhạy giọng người thật từ xa 1–3m trong phòng có máy lạnh/quạt ồn
+                    val openThresh = (noiseFloor * 1.18f + 35f).coerceAtLeast(80f)
+                    val keepThresh = (noiseFloor * 1.06f + 20f).coerceAtLeast(55f)
                     val speechNow = if (gateOpen) {
-                        (meanAbs > keepThresh) || (boostedMax > noiseFloor * 8.5f + 1500f)
+                        (meanAbs > keepThresh) || (boostedMax > noiseFloor * 3.0f + 500f)
                     } else {
-                        (meanAbs > openThresh) || (boostedMax > noiseFloor * 9.5f + 1800f)
+                        (meanAbs > openThresh) || (boostedMax > noiseFloor * 3.8f + 700f)
                     }
 
                     if (!gateOpen) {
@@ -1558,7 +1559,7 @@ T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
                             if (preRollCount < preRollSlots) preRollCount++
                             continue
                         }
-                        // Có giọng nói vượt nền ồn -> mở cổng & đẩy toàn bộ 300ms pre-roll + frame hiện tại vào ONNX
+                        // Có giọng nói vượt nền ồn -> mở cổng & đẩy toàn bộ 480ms pre-roll + frame hiện tại vào ONNX
                         gateOpen = true
                         isAudioGateOpen = true
                         silentFrames = 0
@@ -1577,8 +1578,8 @@ T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
 
                     if (!speechNow) {
                         silentFrames++
-                        if (silentFrames > 25) {
-                            // Im lặng > 1.5s so với nền phòng -> đóng cổng để CPU ONNX nghỉ về ~1-2%
+                        if (silentFrames > 38) {
+                            // Im lặng > 2.3s so với nền phòng -> đóng cổng để CPU ONNX nghỉ về ~1-2%
                             gateOpen = false
                             isAudioGateOpen = false
                             preRollCount = 0
@@ -1605,6 +1606,7 @@ T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
         var seenExternalRecorderDuringYield = false
         var externalSilentSinceMs = 0L
         var zombieMicSinceMs = 0L
+        var completedLilySessions = 0
         var checkExtCounter = 0
 
         try {
@@ -1674,10 +1676,11 @@ T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
                             if (zombieMicSinceMs == 0L) {
                                 zombieMicSinceMs = now
                             } else if (now - zombieMicSinceMs >= 8000L) {
-                                Log.w(TAG, "Detected Lily v3.1.2 zombie AudioRecord (>8s while disconnected/sleeping) -> auto-healing!")
+                                Log.w(TAG, "Detected Lily v3.1.2 zombie AudioRecord (>8s while disconnected/sleeping) -> recycling Lily!")
                                 zombieMicSinceMs = 0L
-                                MinaPowerAccessibilityService.healLilyZombieMic()
-                                updateState(STATE_YIELDED, "Tự giải phóng Mic kẹt trên Lily VIP...")
+                                completedLilySessions = 0
+                                MinaPowerAccessibilityService.healLilyZombieMic(applicationContext)
+                                updateState(STATE_YIELDED, "Tự làm mới Lily VIP để giải phóng Mic...")
                             }
                         } else {
                             zombieMicSinceMs = 0L
@@ -1700,11 +1703,29 @@ T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
                         if (externalSilentSinceMs == 0L) {
                             externalSilentSinceMs = now
                         } else if (now - externalSilentSinceMs >= 5200L) {
+                            val hadSession = seenExternalRecorderDuringYield
                             yielded = false
                             seenExternalRecorderDuringYield = false
                             externalSilentSinceMs = 0L
                             MinaKwsNative.nativeReset(kwsHandle)
-                            Log.i(TAG, "Lily finished session -> Re-acquiring mic for Hi Tho Kho KWS")
+                            if (hadSession) {
+                                completedLilySessions++
+                                Log.i(TAG, "Lily finished session #$completedLilySessions -> Re-acquiring mic for Hi Tho Kho KWS")
+                                // Lily VIP v3.1.2 rò rỉ 1 AudioTrack mỗi phiên và tràn bộ nhớ AudioFlinger (-12 ENOMEM) ở phiên thứ 14!
+                                // Tự động làm mới sạch tiến trình Lily mỗi 7 phiên lúc máy đang rảnh để KHÔNG BAO GIỜ bị câm tiếng!
+                                if (completedLilySessions >= 7 &&
+                                    MinaPowerAccessibilityService.currentForegroundPkg == LILY_PKG &&
+                                    MinaPowerAccessibilityService.isLilyDisconnectedOrSleeping()
+                                ) {
+                                    completedLilySessions = 0
+                                    MinaPowerAccessibilityService.recycleLilyProcess(
+                                        applicationContext,
+                                        "Proactive AudioTrack GC after 7 sessions"
+                                    )
+                                }
+                            } else {
+                                Log.i(TAG, "Lily finished session -> Re-acquiring mic for Hi Tho Kho KWS")
+                            }
                             continue
                         }
                     }
