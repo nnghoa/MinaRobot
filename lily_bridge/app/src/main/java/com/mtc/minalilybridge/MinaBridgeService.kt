@@ -23,6 +23,7 @@ import android.media.MediaRecorder
 import android.media.ToneGenerator
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
+import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
@@ -270,6 +271,22 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
         var isBlackoutVisible: Boolean = false
             private set
 
+        @Volatile
+        var lilyWsState: String = "IDLE"
+            private set
+
+        @Volatile
+        var lilyTxQueueBytes: Long = 0L
+            private set
+
+        @Volatile
+        var lilyWsRto: Int = 0
+            private set
+
+        @Volatile
+        var wifiHighPerfLocked: Boolean = false
+            private set
+
         fun getKeywordsFile(context: Context): File {
             val dir = File(context.filesDir, "mina_kws")
             if (!dir.exists()) dir.mkdirs()
@@ -290,6 +307,8 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
     private var musicLibrary: MinaMusicLibrary? = null
     private var mcpServer: MinaLocalMcpServer? = null
     private var cpuWakeLock: PowerManager.WakeLock? = null
+    private var wifiHighPerfLock: WifiManager.WifiLock? = null
+    private var cachedLilyUid: Int = -1
     private lateinit var audioManager: AudioManager
     private lateinit var windowManager: WindowManager
     private var landscapeOverlayView: View? = null
@@ -656,6 +675,7 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun acquireCpuWakeLock() {
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -665,6 +685,22 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
             }
         } catch (_: Throwable) {
         }
+        try {
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            if (wm != null && wifiHighPerfLock?.isHeld != true) {
+                wifiHighPerfLock = wm.createWifiLock(
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF,
+                    "mina_lily_bridge:wifi_hp"
+                ).apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+                wifiHighPerfLocked = wifiHighPerfLock?.isHeld == true
+                Log.i(TAG, "Acquired WIFI_MODE_FULL_HIGH_PERF lock (held=$wifiHighPerfLocked)")
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "acquireWifiLock warning: ${t.message}")
+        }
     }
 
     private fun releaseCpuWakeLock() {
@@ -673,6 +709,75 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
         } catch (_: Throwable) {
         }
         cpuWakeLock = null
+        try {
+            if (wifiHighPerfLock?.isHeld == true) wifiHighPerfLock?.release()
+        } catch (_: Throwable) {
+        }
+        wifiHighPerfLock = null
+        wifiHighPerfLocked = false
+    }
+
+    private data class LilyWsHealth(
+        val hasEstablished443: Boolean,
+        val hasCloseWaitStalled: Boolean,
+        val maxTxQueueBytes: Long,
+        val maxRto: Int
+    )
+
+    private fun resolveLilyUid(): Int {
+        if (cachedLilyUid > 0) return cachedLilyUid
+        return try {
+            val uid = packageManager.getApplicationInfo(LILY_PKG, 0).uid
+            cachedLilyUid = uid
+            uid
+        } catch (_: Throwable) {
+            -1
+        }
+    }
+
+    private fun readLilyWebSocketHealth(): LilyWsHealth? {
+        val uid = resolveLilyUid()
+        if (uid <= 0) return null
+        val uidStr = uid.toString()
+        var hasEst = false
+        var hasCloseWait = false
+        var maxTxQ = 0L
+        var maxRto = 0
+        var parsedAnyFile = false
+
+        for (procPath in arrayOf("/proc/net/tcp6", "/proc/net/tcp")) {
+            val f = File(procPath)
+            if (!f.canRead()) continue
+            try {
+                parsedAnyFile = true
+                f.forEachLine { rawLine ->
+                    val cols = rawLine.trim().split(Regex("\\s+"))
+                    if (cols.size < 13) return@forEachLine
+                    if (cols[7] != uidStr) return@forEachLine
+                    val rem = cols[2]
+                    if (!rem.endsWith(":01BB", ignoreCase = true)) return@forEachLine
+                    val st = cols[3]
+                    if (st != "01" && st != "08") return@forEachLine
+                    val txHex = cols[4].substringBefore(":")
+                    val txQ = txHex.toLongOrNull(16) ?: 0L
+                    val rto = cols[12].toIntOrNull() ?: 0
+                    if (st == "01") hasEst = true
+                    if (st == "08" && txQ >= 16384L) hasCloseWait = true
+                    if (txQ > maxTxQ || (txQ == maxTxQ && rto > maxRto)) {
+                        maxTxQ = txQ
+                        maxRto = rto
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        if (!parsedAnyFile) return null
+        return LilyWsHealth(
+            hasEstablished443 = hasEst,
+            hasCloseWaitStalled = hasCloseWait,
+            maxTxQueueBytes = maxTxQ,
+            maxRto = maxRto
+        )
     }
 
     private fun startWorkerIfNeeded() {
@@ -1606,6 +1711,9 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
         var seenExternalRecorderDuringYield = false
         var externalSilentSinceMs = 0L
         var zombieMicSinceMs = 0L
+        var stalledWsSinceMs = 0L
+        var lastWsRecoveryMs = 0L
+        var wsPollTick = 0
         var completedLilySessions = 0
         var checkExtCounter = 0
 
@@ -1662,13 +1770,68 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                 }
 
                 // 4. Trạng thái ĐANG NHƯỜNG MIC CHO LILY VIP (Chờ cả lúc Lily đang kết nối / nghe / phát TTS / chuyển VIP,
-                //    đồng thời tự chữa lỗi rò rỉ zombie AudioRecord nếu Lily kẹt Mic > 8s lúc đang ngủ hoặc Lỗi kết nối!)
+                //    đồng thời tự chữa lỗi rò rỉ zombie AudioRecord VÀ tự phát hiện phiên WebSocket chết/tắc nghẽn Wi-Fi!)
                 if (yielded) {
                     val lilyRecording = hasExternalRecorder(-1)
                     val lilyUiActive = MinaPowerAccessibilityService.isLilyActiveOrConnecting()
                     val ownMusicPlaying = musicLibrary?.isPlaying == true
                     val lilySpeakingTts = (!ownMusicPlaying && audioManager.isMusicActive) ||
                         audioManager.mode == AudioManager.MODE_IN_COMMUNICATION
+
+                    // Giám sát sức khỏe WebSocket của Lily qua /proc/net/tcp6 mỗi ~1.35s để phát hiện:
+                    // (a) Lily kẹt "Đang lắng nghe..." sau SocketTimeoutException/EOF (không còn socket :443 nào)
+                    // (b) Mạng Wi-Fi rớt gói nặng khiến tx_queue > 140KB & rto >= 6s (kết nối treo cứng không gửi được giọng nói)
+                    if ((lilyRecording || lilyUiActive) && !lilySpeakingTts && !MinaPowerAccessibilityService.isVipSwitchInProgress()) {
+                        wsPollTick++
+                        if (wsPollTick % 3 == 0) {
+                            val ws = readLilyWebSocketHealth()
+                            if (ws != null) {
+                                lilyTxQueueBytes = ws.maxTxQueueBytes
+                                lilyWsRto = ws.maxRto
+                                val isDeadNoSocket = !ws.hasEstablished443 && !ws.hasCloseWaitStalled
+                                val isWedgedWifi = ws.hasCloseWaitStalled || (ws.maxTxQueueBytes >= 140_000L && ws.maxRto >= 600)
+                                lilyWsState = when {
+                                    ws.hasCloseWaitStalled -> "CLOSE_WAIT"
+                                    isWedgedWifi -> "STALLED_WIFI"
+                                    isDeadNoSocket -> "DEAD_NO_SOCKET"
+                                    else -> "OK"
+                                }
+                                if (isDeadNoSocket || isWedgedWifi) {
+                                    if (stalledWsSinceMs == 0L) {
+                                        stalledWsSinceMs = now
+                                    } else if (now - stalledWsSinceMs >= 12_000L && now - lastWsRecoveryMs >= 45_000L) {
+                                        lastWsRecoveryMs = now
+                                        stalledWsSinceMs = 0L
+                                        val qKb = ws.maxTxQueueBytes / 1024L
+                                        Log.w(
+                                            TAG,
+                                            "Detected stuck Lily WebSocket (state=$lilyWsState, txQueue=${qKb}KB, rto=${ws.maxRto}) -> stopping stuck listening session!"
+                                        )
+                                        MinaPowerAccessibilityService.stopStuckLilyListening()
+                                        val warnMsg = if (isWedgedWifi) {
+                                            "⚠️ Wi-Fi rớt gói lớn (${qKb}KB tắc nghẽn) -> đã ngắt phiên treo của Lily!"
+                                        } else {
+                                            "⚠️ Mất kết nối máy chủ Lily -> đã giải phóng Mic cho Thỏ Khờ!"
+                                        }
+                                        mainHandler.post {
+                                            Toast.makeText(applicationContext, warnMsg, Toast.LENGTH_LONG).show()
+                                        }
+                                        updateState(STATE_YIELDED, warnMsg)
+                                    }
+                                } else {
+                                    stalledWsSinceMs = 0L
+                                }
+                            }
+                        }
+                    } else {
+                        stalledWsSinceMs = 0L
+                        if (!lilyRecording && !lilyUiActive) {
+                            lilyWsState = "IDLE"
+                            lilyTxQueueBytes = 0L
+                            lilyWsRto = 0
+                        }
+                    }
+
                     if (lilyRecording) {
                         seenExternalRecorderDuringYield = true
                         externalSilentSinceMs = 0L

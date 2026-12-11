@@ -218,6 +218,57 @@ class MinaPowerAccessibilityService : AccessibilityService() {
             }, 480L)
         }
 
+        /**
+         * Ngắt êm phiên đàm thoại bị treo (khi WebSocket tới máy chủ Lily đã chết/EOF hoặc tắc nghẽn Wi-Fi > 140KB
+         * nhưng giao diện Lily v3.1.2 vẫn kẹt ở "Đang lắng nghe..." và giữ chặt Micro vĩnh viễn).
+         * Bấm nút "Dừng nghe" để đưa Lily về ngủ nhẹ nhàng, giải phóng Mic cho "Hi Thỏ Khờ" mà không nhấp nháy màn hình!
+         */
+        fun stopStuckLilyListening(): Boolean {
+            if (isVipSwitchInProgress()) return false
+            val svc = instanceRef?.get() ?: return false
+            mainHandler.post {
+                val s = instanceRef?.get() ?: return@post
+                val root = safeRoot(s) ?: return@post
+                if (root.packageName?.toString() != MinaBridgeService.LILY_PKG) return@post
+
+                val stopBtn = findNodeByExactText(s.rootInActiveWindow, "Dừng nghe")
+                    ?: findNodeByExactText(root, "Dừng nghe")
+                if (stopBtn != null) {
+                    val ok = tapNodeBounds(s, stopBtn, 252f, 216f)
+                    Log.w(TAG, "Stopped stuck Lily listening session via 'Dừng nghe' -> $ok")
+                    return@post
+                }
+
+                if (isStrictRoboEyesFace(root)) {
+                    val closeNode = findNodeByContentDesc(root, "Đóng")
+                    if (closeNode != null) {
+                        tapNodeBounds(s, closeNode, 29f, 29f)
+                    } else {
+                        dispatchTap(s, 154f, 120f)
+                        mainHandler.postDelayed({
+                            val s2 = instanceRef?.get() ?: return@postDelayed
+                            val r2 = safeRoot(s2) ?: return@postDelayed
+                            if (isStrictRoboEyesFace(r2)) {
+                                val c2 = findNodeByContentDesc(r2, "Đóng")
+                                if (c2 != null) tapNodeBounds(s2, c2, 29f, 29f) else dispatchTap(s2, 29f, 29f)
+                            }
+                        }, 360L)
+                    }
+                    mainHandler.postDelayed({
+                        val s3 = instanceRef?.get() ?: return@postDelayed
+                        val r3 = safeRoot(s3) ?: return@postDelayed
+                        if (r3.packageName?.toString() != MinaBridgeService.LILY_PKG) return@postDelayed
+                        val stop2 = findNodeByExactText(r3, "Dừng nghe")
+                        if (stop2 != null) {
+                            val ok2 = tapNodeBounds(s3, stop2, 252f, 216f)
+                            Log.w(TAG, "Stopped stuck Lily RoboEyes session via 'Dừng nghe' -> $ok2")
+                        }
+                    }, 950L)
+                }
+            }
+            return true
+        }
+
         fun openSystemPowerDialog(): Boolean {
             val svc = instanceRef?.get() ?: return false
             return try {

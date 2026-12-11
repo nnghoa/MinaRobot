@@ -257,10 +257,13 @@ class MinaLocalMcpServer(
                     else -> {
                         val activeTutor = MinaTutorCatalog.getActive(appContext)
                         val prefs = appContext.getSharedPreferences(MinaBridgeService.PREFS_NAME, Context.MODE_PRIVATE)
+                        val wm = appContext.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                        @Suppress("DEPRECATION")
+                        val wInfo = try { wm?.connectionInfo } catch (_: Throwable) { null }
                         val info = JSONObject()
                             .put("status", "ok")
                             .put("service", "MinaLilyBridge")
-                            .put("version", "1.3.0")
+                            .put("version", "1.3.1")
                             .put("robotName", MinaTutorCatalog.ROBOT_NAME)
                             .put("ownerName", MinaTutorCatalog.OWNER_NAME)
                             .put("mcpEndpoint", "http://127.0.0.1:$PORT/mcp")
@@ -276,9 +279,9 @@ class MinaLocalMcpServer(
                             .put("detail", MinaBridgeService.statusDetail)
                             .put("kwsEnabled", prefs.getBoolean(MinaBridgeService.KEY_ENABLED, true))
                             .put("micRoute", prefs.getInt(MinaBridgeService.KEY_MIC_ROUTE, 2))
-                            .put("swGainX10", prefs.getInt(MinaBridgeService.KEY_SW_GAIN_X10, 10))
-                            .put("kwsScore", prefs.getFloat(MinaBridgeService.KEY_SCORE, 2.4f).toDouble())
-                            .put("kwsThreshold", prefs.getFloat(MinaBridgeService.KEY_THRESHOLD, 0.09f).toDouble())
+                            .put("swGainX10", prefs.getInt(MinaBridgeService.KEY_SW_GAIN_X10, 15))
+                            .put("kwsScore", prefs.getFloat(MinaBridgeService.KEY_SCORE, 2.6f).toDouble())
+                            .put("kwsThreshold", prefs.getFloat(MinaBridgeService.KEY_THRESHOLD, 0.065f).toDouble())
                             .put("lastPeak", MinaBridgeService.lastPeakLevel)
                             .put("noiseFloor", MinaBridgeService.lastNoiseFloor)
                             .put("gateOpen", MinaBridgeService.isAudioGateOpen)
@@ -287,6 +290,14 @@ class MinaLocalMcpServer(
                             .put("radioPlaying", currentRadioTitle)
                             .put("musicGenre", musicLibrary.currentGenre)
                             .put("powerDialogReady", MinaPowerAccessibilityService.isConnected())
+                            .put("wifiHighPerfLocked", MinaBridgeService.wifiHighPerfLocked)
+                            .put("wifiSsid", wInfo?.ssid?.trim('"') ?: "")
+                            .put("wifiBssid", wInfo?.bssid ?: "")
+                            .put("wifiRssi", wInfo?.rssi ?: 0)
+                            .put("wifiLinkMbps", wInfo?.linkSpeed ?: 0)
+                            .put("lilyWsState", MinaBridgeService.lilyWsState)
+                            .put("lilyTxQueueBytes", MinaBridgeService.lilyTxQueueBytes)
+                            .put("lilyWsRto", MinaBridgeService.lilyWsRto)
                         writeHttpResponse(out, 200, "application/json; charset=utf-8", info.toString())
                         return
                     }
