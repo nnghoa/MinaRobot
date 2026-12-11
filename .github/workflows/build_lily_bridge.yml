@@ -45,19 +45,19 @@ jobs:
             exit $RC
           fi
           set -e
-          cp lily_bridge/app/build/outputs/apk/release/app-release.apk Mina_Lily_Bridge_v1.3.5_release.apk
-          ls -lh Mina_Lily_Bridge_v1.3.5_release.apk
+          cp lily_bridge/app/build/outputs/apk/release/app-release.apk Mina_Lily_Bridge_v1.3.6_release.apk
+          ls -lh Mina_Lily_Bridge_v1.3.6_release.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Mina_Lily_Bridge_v1.3.5_release
-          path: Mina_Lily_Bridge_v1.3.5_release.apk
+          name: Mina_Lily_Bridge_v1.3.6_release
+          path: Mina_Lily_Bridge_v1.3.6_release.apk
 
       - name: Publish Release Asset for Direct Download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: lily-bridge-v1.3.5
-          name: "Mina Lily Bridge v1.3.5 (200Hz Butterworth HPF + Fixed Room VAD + 2.5x Gain + 1-Tap Real-Voice Learner)"
-          files: Mina_Lily_Bridge_v1.3.5_release.apk
+          tag_name: lily-bridge-v1.3.6
+          name: "Mina Lily Bridge v1.3.6 (Zero-False-Trigger 200Hz HPF + 2.0x Gain + 1-Tap Real-Voice Learner)"
+          files: Mina_Lily_Bridge_v1.3.6_release.apk
           prerelease: false

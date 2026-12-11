@@ -57,7 +57,7 @@ class MinaBridgeService : Service() {
         private const val TAG = "MinaBridgeSvc"
         private const val NOTIF_CHANNEL_ID = "mina_lily_bridge_channel"
         private const val NOTIF_ID = 1808
-        private const val CURRENT_KW_SCHEMA_VERSION = 14
+        private const val CURRENT_KW_SCHEMA_VERSION = 15
 
         const val PREFS_NAME = "mina_lily_bridge_prefs"
         const val KEY_ENABLED = "listening_enabled"
@@ -108,86 +108,85 @@ class MinaBridgeService : Service() {
         //   "Thỏ Khờ tiến lên / lùi lại / quay trái / quay phải / gật đầu / nhảy múa / dừng lại"
         // - Dùng :score #threshold riêng theo độ dài từ khóa để vừa nhạy khẩu lệnh dài vừa không kích nhầm.
         val DEFAULT_KEYWORDS_V2 = """
-HH AY1 T AO1 K ER1 :2.8 #0.055 @Hi_Thỏ_Khờ
-HH AY1 T AO1 HH ER1 :2.8 #0.055 @Hi_Thỏ_Khờ
-HH AY1 T AA1 K ER1 :2.8 #0.055 @Hi_Thỏ_Khờ
-HH AY1 T AA1 HH ER1 :2.8 #0.055 @Hi_Thỏ_Khờ
-HH AY1 TH AO1 K ER1 :2.8 #0.055 @Hi_Thỏ_Khờ
-HH AY0 T AO1 K ER1 :2.8 #0.055 @Hi_Thỏ_Khờ
-āi t ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
-āi t ào h é :2.8 #0.055 @Hi_Thỏ_Khờ
-āi t ào k ē :2.8 #0.055 @Hi_Thỏ_Khờ
-āi t ào k è :2.8 #0.055 @Hi_Thỏ_Khờ
-h āi t ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
-h āi t ào h é :2.8 #0.055 @Hi_Thỏ_Khờ
-h āi t ào k è :2.8 #0.055 @Hi_Thỏ_Khờ
-h āi t ǎo h ē :2.8 #0.055 @Hi_Thỏ_Khờ
-h āi t ǎo h é :2.8 #0.055 @Hi_Thỏ_Khờ
-h āi t ǎo k è :2.8 #0.055 @Hi_Thỏ_Khờ
-h āi d ào k è :2.8 #0.055 @Hi_Thỏ_Khờ
-h āi d ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
-h āi h ǎo h ē :2.8 #0.055 @Hi_Thỏ_Khờ
-h āi h ǎo h é :2.8 #0.055 @Hi_Thỏ_Khờ
-h āi h ǎo k è :2.8 #0.055 @Hi_Thỏ_Khờ
-h ái t ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
-h ài t ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
-h āi h òu k ē :2.8 #0.055 @Hi_Thỏ_Khờ
-h āi h òu h é :2.8 #0.055 @Hi_Thỏ_Khờ
-h āi t uǒ h é :2.8 #0.055 @Hi_Thỏ_Khờ
-h āi t uǒ k è :2.8 #0.055 @Hi_Thỏ_Khờ
-n ǐ k ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
-n ǐ k ào h é :2.8 #0.055 @Hi_Thỏ_Khờ
-n ǐ t ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
-h āi k ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
-h āi k ào h é :2.8 #0.055 @Hi_Thỏ_Khờ
-āi k ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
-y ī t ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
-y ī t ào h é :2.8 #0.055 @Hi_Thỏ_Khờ
-y ī t ǎo h ē :2.8 #0.055 @Hi_Thỏ_Khờ
-y ī d ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
-y ī k ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
-y ī t ào k è :2.8 #0.055 @Hi_Thỏ_Khờ
-y í t ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
-y ì t ào h ē :2.8 #0.055 @Hi_Thỏ_Khờ
-y ī h ǎo h ē :2.8 #0.055 @Hi_Thỏ_Khờ
-y ī h ǎo h é :2.8 #0.055 @Hi_Thỏ_Khờ
-n ǐ t ou h ē :2.9 #0.045 @Hi_Thỏ_Khờ
-n ǐ t ou h ēng :2.9 #0.045 @Hi_Thỏ_Khờ
-n ǐ t óu h é :2.9 #0.045 @Hi_Thỏ_Khờ
-n ǐ t òu h ē :2.9 #0.045 @Hi_Thỏ_Khờ
-n ǐ k òu k ēng :2.9 #0.045 @Hi_Thỏ_Khờ
-n ǐ k òu h ē :2.9 #0.045 @Hi_Thỏ_Khờ
-n ǐ k àn k àn :2.9 #0.045 @Hi_Thỏ_Khờ
-h āi t óu h é :2.9 #0.045 @Hi_Thỏ_Khờ
-h āi t óu h ē :2.9 #0.045 @Hi_Thỏ_Khờ
-h āi t òu h é :2.9 #0.045 @Hi_Thỏ_Khờ
-h āi t òu h ē :2.9 #0.045 @Hi_Thỏ_Khờ
-h āi t ǒu h é :2.9 #0.045 @Hi_Thỏ_Khờ
-h āi t ou h ē :2.9 #0.045 @Hi_Thỏ_Khờ
-h āi t ou h é :2.9 #0.045 @Hi_Thỏ_Khờ
-h āi t ōu h é :2.9 #0.045 @Hi_Thỏ_Khờ
-h āi t ō h ē :2.9 #0.045 @Hi_Thỏ_Khờ
-h āi t ǎo k ě :2.9 #0.045 @Hi_Thỏ_Khờ
-h āi t ào k ě :2.9 #0.045 @Hi_Thỏ_Khờ
-h āi t uǒ k ě :2.9 #0.045 @Hi_Thỏ_Khờ
-h āi t uō h é :2.9 #0.045 @Hi_Thỏ_Khờ
-h āi k òu h ē :2.9 #0.045 @Hi_Thỏ_Khờ
-h āi k óu h é :2.9 #0.045 @Hi_Thỏ_Khờ
-h āi k ǎo h é :2.9 #0.045 @Hi_Thỏ_Khờ
-h āi d ǎo h ē :2.9 #0.045 @Hi_Thỏ_Khờ
-h āi d óu h é :2.9 #0.045 @Hi_Thỏ_Khờ
-h ǎi t ào h é :2.9 #0.045 @Hi_Thỏ_Khờ
-h ǎi t ào h ē :2.9 #0.045 @Hi_Thỏ_Khờ
-h ǎi t ǎo h é :2.9 #0.045 @Hi_Thỏ_Khờ
-h ǎi t óu h é :2.9 #0.045 @Hi_Thỏ_Khờ
-h ái t ǎo h é :2.9 #0.045 @Hi_Thỏ_Khờ
-h ái t ǎo h ē :2.9 #0.045 @Hi_Thỏ_Khờ
-h ái t óu h é :2.9 #0.045 @Hi_Thỏ_Khờ
-h ài t ào h é :2.9 #0.045 @Hi_Thỏ_Khờ
-h ài t óu h é :2.9 #0.045 @Hi_Thỏ_Khờ
-āi t óu h é :2.9 #0.045 @Hi_Thỏ_Khờ
-āi t ǎo h ē :2.9 #0.045 @Hi_Thỏ_Khờ
-āi t ǎo h é :2.9 #0.045 @Hi_Thỏ_Khờ
+HH AY1 T AO1 K ER1 :2.6 #0.065 @Hi_Thỏ_Khờ
+HH AY1 T AO1 HH ER1 :2.6 #0.065 @Hi_Thỏ_Khờ
+HH AY1 T AA1 K ER1 :2.6 #0.065 @Hi_Thỏ_Khờ
+HH AY1 T AA1 HH ER1 :2.6 #0.065 @Hi_Thỏ_Khờ
+HH AY1 TH AO1 K ER1 :2.6 #0.065 @Hi_Thỏ_Khờ
+HH AY0 T AO1 K ER1 :2.6 #0.065 @Hi_Thỏ_Khờ
+āi t ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+āi t ào h é :2.6 #0.065 @Hi_Thỏ_Khờ
+āi t ào k ē :2.6 #0.065 @Hi_Thỏ_Khờ
+āi t ào k è :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi t ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi t ào h é :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi t ào k è :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi t ǎo h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi t ǎo h é :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi t ǎo k è :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi d ào k è :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi d ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi h ǎo h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi h ǎo h é :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi h ǎo k è :2.6 #0.065 @Hi_Thỏ_Khờ
+h ái t ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+h ài t ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi h òu k ē :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi h òu h é :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi t uǒ h é :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi t uǒ k è :2.6 #0.065 @Hi_Thỏ_Khờ
+n ǐ k ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+n ǐ k ào h é :2.6 #0.065 @Hi_Thỏ_Khờ
+n ǐ t ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi k ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi k ào h é :2.6 #0.065 @Hi_Thỏ_Khờ
+āi k ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+y ī t ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+y ī t ào h é :2.6 #0.065 @Hi_Thỏ_Khờ
+y ī t ǎo h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+y ī d ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+y ī k ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+y ī t ào k è :2.6 #0.065 @Hi_Thỏ_Khờ
+y í t ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+y ì t ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+y ī h ǎo h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+y ī h ǎo h é :2.6 #0.065 @Hi_Thỏ_Khờ
+n ǐ t ou h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+n ǐ t ou h ēng :2.6 #0.065 @Hi_Thỏ_Khờ
+n ǐ t óu h é :2.6 #0.065 @Hi_Thỏ_Khờ
+n ǐ t òu h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+n ǐ k òu k ēng :2.6 #0.065 @Hi_Thỏ_Khờ
+n ǐ k òu h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi t óu h é :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi t óu h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi t òu h é :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi t òu h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi t ǒu h é :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi t ou h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi t ou h é :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi t ōu h é :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi t ō h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi t ǎo k ě :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi t ào k ě :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi t uǒ k ě :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi t uō h é :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi k òu h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi k óu h é :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi k ǎo h é :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi d ǎo h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+h āi d óu h é :2.6 #0.065 @Hi_Thỏ_Khờ
+h ǎi t ào h é :2.6 #0.065 @Hi_Thỏ_Khờ
+h ǎi t ào h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+h ǎi t ǎo h é :2.6 #0.065 @Hi_Thỏ_Khờ
+h ǎi t óu h é :2.6 #0.065 @Hi_Thỏ_Khờ
+h ái t ǎo h é :2.6 #0.065 @Hi_Thỏ_Khờ
+h ái t ǎo h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+h ái t óu h é :2.6 #0.065 @Hi_Thỏ_Khờ
+h ài t ào h é :2.6 #0.065 @Hi_Thỏ_Khờ
+h ài t óu h é :2.6 #0.065 @Hi_Thỏ_Khờ
+āi t óu h é :2.6 #0.065 @Hi_Thỏ_Khờ
+āi t ǎo h ē :2.6 #0.065 @Hi_Thỏ_Khờ
+āi t ǎo h é :2.6 #0.065 @Hi_Thỏ_Khờ
 h ǎo h ē ēi :2.9 #0.045 @Thỏ_Khờ_ơi
 h ǎo h é ēi :2.9 #0.045 @Thỏ_Khờ_ơi
 h ǎo k è ēi :2.9 #0.045 @Thỏ_Khờ_ơi
@@ -554,8 +553,8 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
             val parts = cleanTokens.split(" ").filter { it.isNotBlank() }
             if (parts.size < 2) return null
             val cleanLabel = label.trim().removePrefix("@").ifBlank { "Hi_Thỏ_Khờ" }
-            val score = if (parts.size >= 4) "3.0" else "2.9"
-            val threshold = if (parts.size >= 4) "0.038" else "0.045"
+            val score = if (parts.size >= 4) "2.8" else "2.6"
+            val threshold = if (parts.size >= 4) "0.050" else "0.065"
             val line = "$cleanTokens :$score #$threshold @$cleanLabel"
             val customFile = getCustomKeywordsFile(context)
             val existing = if (customFile.exists()) {
@@ -1597,9 +1596,9 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
             prefs.edit()
                 .putInt(KEY_KW_SCHEMA_VER, CURRENT_KW_SCHEMA_VERSION)
                 .putInt(KEY_MIC_ROUTE, 2)
-                .putInt(KEY_SW_GAIN_X10, 25)
-                .putFloat(KEY_SCORE, 2.8f)
-                .putFloat(KEY_THRESHOLD, 0.050f)
+                .putInt(KEY_SW_GAIN_X10, 20)
+                .putFloat(KEY_SCORE, 2.5f)
+                .putFloat(KEY_THRESHOLD, 0.075f)
                 .apply()
             Log.i(TAG, "Upgraded keywords/audio schema to v$CURRENT_KW_SCHEMA_VERSION ($totalLines lines, right_ADC3 + 200Hz Butterworth HPF + 2.5x gain)")
         }
