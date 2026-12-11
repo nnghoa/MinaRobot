@@ -1763,6 +1763,7 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                     yielded = true
                     externalSilentSinceMs = 0L
                     zombieMicSinceMs = 0L
+                    stalledWsSinceMs = 0L
                     val remSec = ((forceYieldUntilMs - now) / 1000L).coerceAtLeast(1L)
                     updateState(STATE_YIELDED, "Đang tạm nhường Mic (${remSec}s)...")
                     Thread.sleep(450)
@@ -2022,6 +2023,7 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
 
     @Suppress("DEPRECATION")
     private fun triggerLilyConversation(reason: String) {
+        MinaPowerAccessibilityService.markUserWakeNow()
         val ts = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
         lastTriggerInfo = "$reason lúc $ts"
         applyRotationLockPolicy()

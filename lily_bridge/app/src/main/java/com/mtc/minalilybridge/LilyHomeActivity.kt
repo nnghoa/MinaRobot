@@ -76,7 +76,10 @@ class LilyHomeActivity : Activity() {
                 Log.w(TAG, "killBackgroundProcesses warning: ${e.message}")
             }
             handler.postDelayed({
-                routeToLilyChat(yieldMs = 6_000L)
+                routeToLilyChat(yieldMs = 6_500L)
+                // Ngắt tự kết nối lạnh của Lily sau ~3.8s để Lily ngủ êm z z z (active_AudioIn=0)
+                // và nhả Mic ngay cho "Hi Thỏ Khờ", chặn tuyệt đối vòng lặp tự recycle mỗi 2 phút!
+                MinaPowerAccessibilityService.putFreshLilyToSleepAfterRecycle()
             }, 450L)
         }, 450L)
     }

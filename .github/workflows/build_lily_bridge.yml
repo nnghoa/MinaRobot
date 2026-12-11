@@ -31,19 +31,19 @@ jobs:
       - name: Build Pure Native Release APK (armeabi-v7a)
         run: |
           gradle -p lily_bridge assembleRelease --no-daemon --stacktrace
-          cp lily_bridge/app/build/outputs/apk/release/app-release.apk Mina_Lily_Bridge_v1.3.1_release.apk
-          ls -lh Mina_Lily_Bridge_v1.3.1_release.apk
+          cp lily_bridge/app/build/outputs/apk/release/app-release.apk Mina_Lily_Bridge_v1.3.2_release.apk
+          ls -lh Mina_Lily_Bridge_v1.3.2_release.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Mina_Lily_Bridge_v1.3.1_release
-          path: Mina_Lily_Bridge_v1.3.1_release.apk
+          name: Mina_Lily_Bridge_v1.3.2_release
+          path: Mina_Lily_Bridge_v1.3.2_release.apk
 
       - name: Publish Release Asset for Direct Download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: lily-bridge-v1.3.1
-          name: "Mina Lily Bridge v1.3.1 (Wi-Fi HighPerf Lock + Lily WebSocket Dead/Stall Watchdog + Telemetry)"
-          files: Mina_Lily_Bridge_v1.3.1_release.apk
+          tag_name: lily-bridge-v1.3.2
+          name: "Mina Lily Bridge v1.3.2 (Fix 2-min Lily Recycle Loop: Auto-Sleep Fresh Lily -> Always-Ready Hi Tho Kho KWS)"
+          files: Mina_Lily_Bridge_v1.3.2_release.apk
           prerelease: false

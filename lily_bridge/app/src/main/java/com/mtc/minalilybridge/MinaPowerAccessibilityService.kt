@@ -56,7 +56,14 @@ class MinaPowerAccessibilityService : AccessibilityService() {
         @Volatile
         private var vipSwitchActiveUntilMs: Long = 0L
 
+        @Volatile
+        private var lastUserWakeMs: Long = 0L
+
         private val mainHandler = Handler(Looper.getMainLooper())
+
+        fun markUserWakeNow() {
+            lastUserWakeMs = System.currentTimeMillis()
+        }
 
         fun isConnected(): Boolean = instanceRef?.get() != null
 
@@ -121,7 +128,7 @@ class MinaPowerAccessibilityService : AccessibilityService() {
          */
         fun recycleLilyProcess(context: android.content.Context, reason: String): Boolean {
             val now = System.currentTimeMillis()
-            if (isVipSwitchInProgress() || now - lastZombieHealMs < 20_000L) return false
+            if (isVipSwitchInProgress() || now - lastZombieHealMs < 45_000L) return false
             lastZombieHealMs = now
             extendVipSwitchGrace(8_500L)
             Log.w(TAG, "Recycling Lily VIP process ($reason) via LilyHomeActivity")
@@ -137,6 +144,34 @@ class MinaPowerAccessibilityService : AccessibilityService() {
                 Log.w(TAG, "recycleLilyProcess startActivity failed: ${e.message}")
                 false
             }
+        }
+
+        /**
+         * Sau khi LilyHomeActivity khởi động lại tiến trình Lily mới tinh (để dọn AudioTrack / zombie AudioRecord),
+         * Lily v3.1.2 mặc định tự động Kết nối lại ngay khi mở màn hình Cuộc trò chuyện -> giữ Mic 100s gây vòng lặp 2 phút!
+         * Hàm này chờ Lily mở xong (~3.6s) rồi bấm êm "Dừng nghe" 1 lần để đưa Lily về ngủ z z z (active_AudioIn = 0),
+         * nhả Mic ngay cho MinaBridgeService lắng nghe "Hi Thỏ Khờ / Thỏ Khờ ơi" cả ngày không bao giờ lặp lại!
+         */
+        fun putFreshLilyToSleepAfterRecycle() {
+            val scheduledAt = System.currentTimeMillis()
+            fun trySleepIfStillIdle(attemptLabel: String) {
+                if (lastUserWakeMs >= scheduledAt) {
+                    Log.i(TAG, "putFreshLilyToSleepAfterRecycle($attemptLabel) skipped: user woke Lily")
+                    return
+                }
+                val s = instanceRef?.get() ?: return
+                val root = safeRoot(s) ?: return
+                if (root.packageName?.toString() != MinaBridgeService.LILY_PKG) return
+                if (!isLilyActivelyConnected(root)) {
+                    Log.i(TAG, "putFreshLilyToSleepAfterRecycle($attemptLabel): Lily already idle/sleeping")
+                    vipSwitchActiveUntilMs = 0L
+                    return
+                }
+                Log.i(TAG, "putFreshLilyToSleepAfterRecycle($attemptLabel): stopping cold-start auto-connect so 'Hi Thỏ Khờ' can listen")
+                stopStuckLilyListening(bypassGrace = true)
+            }
+            mainHandler.postDelayed({ trySleepIfStillIdle("3.8s") }, 3_800L)
+            mainHandler.postDelayed({ trySleepIfStillIdle("6.0s") }, 6_000L)
         }
 
         /**
@@ -223,8 +258,8 @@ class MinaPowerAccessibilityService : AccessibilityService() {
          * nhưng giao diện Lily v3.1.2 vẫn kẹt ở "Đang lắng nghe..." và giữ chặt Micro vĩnh viễn).
          * Bấm nút "Dừng nghe" để đưa Lily về ngủ nhẹ nhàng, giải phóng Mic cho "Hi Thỏ Khờ" mà không nhấp nháy màn hình!
          */
-        fun stopStuckLilyListening(): Boolean {
-            if (isVipSwitchInProgress()) return false
+        fun stopStuckLilyListening(bypassGrace: Boolean = false): Boolean {
+            if (!bypassGrace && isVipSwitchInProgress()) return false
             val svc = instanceRef?.get() ?: return false
             mainHandler.post {
                 val s = instanceRef?.get() ?: return@post
