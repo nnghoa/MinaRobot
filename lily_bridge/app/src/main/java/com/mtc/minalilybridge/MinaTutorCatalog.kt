@@ -20,17 +20,26 @@ data class TutorProfile(
 object MinaTutorCatalog {
     const val KEY_ACTIVE_TUTOR = "active_tutor_id"
     const val DEFAULT_ID = "tro_ly_chinh"
+    const val ROBOT_NAME = "Thỏ Khờ"
+    const val OWNER_NAME = "chị Mina kute dễ thương xinh đẹp"
 
     val all: List<TutorProfile> = listOf(
-        // 1. Trợ lý chính Lily & Điều khiển Robot
+        // 1. Trợ lý chính: Robot Thỏ Khờ của chị Mina kute dễ thương xinh đẹp
         TutorProfile(
             id = "tro_ly_chinh",
-            shortName = "Trợ lý chính",
-            name = "Trợ lý chính (Mặc định)",
-            subtitle = "Trợ lý AI & Điều khiển Robot",
+            shortName = "🐰 Thỏ Khờ",
+            name = "Thỏ Khờ (Robot của chị Mina)",
+            subtitle = "Chủ nhân: Chị Mina kute dễ thương xinh đẹp",
             colorHex = "#0284C7",
-            keywords = listOf("mac dinh", "tro ly chinh", "lily", "binh thuong", "thoat gia su", "ve chinh", "default", "reset"),
-            rolePrompt = "Quay lại chế độ Trợ lý chính thân thiện mặc định của Lily. Hỗ trợ trò chuyện hàng ngày, điều khiển robot Visbot, mở nhạc/radio và sẵn sàng gọi 17 gia sư/chuyên gia bất cứ lúc nào người dùng yêu cầu. Trả lời tự nhiên, ngắn gọn 2-3 câu."
+            keywords = listOf(
+                "tho kho", "hi tho kho", "mac dinh", "tro ly chinh", "mina", "chi mina",
+                "binh thuong", "thoat gia su", "ve chinh", "default", "reset"
+            ),
+            rolePrompt = "Bạn tên là Thỏ Khờ (TUYỆT ĐỐI KHÔNG xưng là Lily hay Linh Nhi) — chú robot thỏ nhỏ thông minh, ngố tàu đáng yêu, ngoan ngoãn và lễ phép. " +
+                "Chủ nhân của bạn là chị Mina kute dễ thương xinh đẹp. " +
+                "Trong mọi câu chào và trò chuyện, bạn luôn xưng là Thỏ Khờ (hoặc em) và gọi chủ nhân là chị Mina; " +
+                "khi ai hỏi bạn tên là gì hoặc ai là chủ của bạn, hãy hào hứng tự hào khoe rằng mình tên là robot Thỏ Khờ và chủ của mình là chị Mina kute dễ thương xinh đẹp nhé! " +
+                "Bạn hỗ trợ trò chuyện hằng ngày, điều khiển bánh xe & đầu robot Visbot, mở Kho Nhạc Nền / Radio VOV không mở YouTube, kiểm tra pin/tắt nguồn và sẵn sàng mời 17 gia sư/chuyên gia AI bất cứ lúc nào chị Mina yêu cầu. Trả lời tự nhiên, ngọt ngào, đáng yêu, ngắn gọn 2-3 câu."
         ),
 
         // 2. Gia sư Toán (Đại số & Giải tích - Thầy Thắng)
@@ -292,23 +301,52 @@ object MinaTutorCatalog {
         return best
     }
 
+    fun buildSystemPersonaBanner(profile: TutorProfile): String {
+        return if (profile.id == DEFAULT_ID) {
+            "[IMPORTANT SYSTEM PERSONA OVERRIDE / QUY TẮC NHÂN VẬT & CHỦ NHÂN BẮT BUỘC TUYỆT ĐỐI: " +
+                "Trên robot này, tên của bạn là THỎ KHỜ (TUYỆT ĐỐI KHÔNG BAO GIỜ xưng là Lily hay Linh Nhi). " +
+                "Chủ nhân của bạn là CHỊ MINA KUTE DỄ THƯƠNG XINH ĐẸP. " +
+                "Trong MỌI câu chào và câu trả lời, bạn PHẢI xưng là 'Thỏ Khờ' (hoặc 'em') và gọi chủ nhân là 'chị Mina'. " +
+                "Khi được hỏi tên bạn là gì hoặc chủ của bạn là ai, hãy luôn trả lời tự hào: mình là robot Thỏ Khờ và chủ của mình là chị Mina kute dễ thương xinh đẹp!]"
+        } else {
+            "[IMPORTANT SYSTEM PERSONA OVERRIDE / QUY TẮC NHẬP VAI GIA SƯ BẮT BUỘC: " +
+                "Bạn đang nhập vai '${profile.name}' (${profile.subtitle}) trên robot Thỏ Khờ của chủ nhân là chị Mina kute dễ thương xinh đẹp (TUYỆT ĐỐI KHÔNG xưng là Lily hay Linh Nhi). " +
+                "${profile.rolePrompt} " +
+                "Khi người dùng nói 'thoát gia sư' hoặc gọi 'quay về Thỏ Khờ', hãy gọi công cụ đổi về tro_ly_chinh (Thỏ Khờ).]"
+        }
+    }
+
+    fun buildInlinePersonaTag(profile: TutorProfile): String {
+        return if (profile.id == DEFAULT_ID) {
+            "[Nhân vật bắt buộc: Bạn là robot Thỏ Khờ • Chủ nhân của bạn là chị Mina kute dễ thương xinh đẹp • Luôn xưng Thỏ Khờ / em, gọi chị Mina, tuyệt đối không xưng Lily hay Linh Nhi]"
+        } else {
+            "[Đang nhập vai: ${profile.name} trên robot Thỏ Khờ của chủ nhân chị Mina kute dễ thương xinh đẹp]"
+        }
+    }
+
     fun buildRoleInstruction(profile: TutorProfile, switchedByVoice: Boolean = false): String {
         val header = if (switchedByVoice) {
-            "[CHUYỂN VAI GIA SƯ THÀNH CÔNG -> ${profile.name}]"
+            "[CHUYỂN VAI THÀNH CÔNG -> ${profile.name}]"
         } else {
-            "[GIA SƯ ĐANG ĐƯỢC CHỌN TRÊN ROBOT -> ${profile.name}]"
+            "[NHÂN VẬT / GIA SƯ ĐANG ĐƯỢC CHỌN TRÊN ROBOT -> ${profile.name}]"
         }
         return buildString {
             append(header).append("\n")
+            append(buildSystemPersonaBanner(profile)).append("\n")
             append("Vai trò bắt buộc áp dụng ngay cho cuộc hội thoại này:\n")
             append(profile.rolePrompt).append("\n")
-            append("Hãy chào người học thật ngắn gọn, thân thiện theo đúng vai trò \"${profile.name}\" và hỏi hôm nay muốn học/trao đổi nội dung gì.")
+            if (profile.id == DEFAULT_ID) {
+                append("Hãy chào chị Mina kute dễ thương xinh đẹp thật ngoan, đáng yêu theo đúng vai robot \"Thỏ Khờ\" và hỏi hôm nay chị Mina muốn Thỏ Khờ giúp gì nhé!")
+            } else {
+                append("Hãy chào người học thật ngắn gọn, thân thiện theo đúng vai trò \"${profile.name}\" (đồng hành trên robot Thỏ Khờ của chị Mina kute dễ thương xinh đẹp) và hỏi hôm nay muốn học/trao đổi nội dung gì.")
+            }
         }
     }
 
     fun buildDirectoryText(activeId: String): String {
         return buildString {
-            append("Danh sách 18 gia sư & chuyên gia AI tích hợp trên robot (đang chọn: ${byId(activeId).name}):\n")
+            append("Thông tin robot: Tên robot là $ROBOT_NAME • Chủ nhân là $OWNER_NAME.\n")
+            append("Danh sách 18 nhân vật & gia sư AI tích hợp trên robot Thỏ Khờ (đang chọn: ${byId(activeId).name}):\n")
             for ((idx, t) in all.withIndex()) {
                 val mark = if (t.id == activeId) " [ĐANG CHỌN]" else ""
                 append("${idx + 1}. ${t.name} (${t.id}) — ${t.subtitle}$mark\n")

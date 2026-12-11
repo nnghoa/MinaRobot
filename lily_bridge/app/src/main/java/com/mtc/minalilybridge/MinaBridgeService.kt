@@ -308,7 +308,7 @@ T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         createNotificationChannel()
-        startForeground(NOTIF_ID, buildNotification("Lily VIP • 18 Gia sư, Kho Nhạc & Nguồn sẵn sàng"))
+        startForeground(NOTIF_ID, buildNotification("🐰 Thỏ Khờ của chị Mina • 18 Gia sư & Kho Nhạc sẵn sàng"))
 
         registerRotationWatchers()
         applyRotationLockPolicy()
@@ -890,9 +890,9 @@ T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
         }
         val tvTitle = TextView(applicationContext).apply {
             text = if (lvl >= 0) {
-                "Pin Visbot: $lvl% (${if (chg) "Đang sạc" else "Đang dùng pin"})"
+                "🐰 Thỏ Khờ của chị Mina • Pin: $lvl% (${if (chg) "Đang sạc" else "Đang dùng"})"
             } else {
-                "Nguồn & Kho Nhạc Lily"
+                "🐰 Thỏ Khờ của chị Mina • Nguồn & Kho Nhạc"
             }
             textSize = 10.5f
             typeface = Typeface.DEFAULT_BOLD
@@ -1060,9 +1060,9 @@ T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
         try {
             val hint = TextView(applicationContext).apply {
                 text = if (deepPowerSave) {
-                    "💤 Chế độ Tiết kiệm pin\nChạm màn hình để đánh thức Lily"
+                    "💤 Thỏ Khờ đang ngủ tiết kiệm pin\nChạm màn hình để đánh thức Thỏ Khờ nhé chị Mina!"
                 } else {
-                    "🌙 Đang phát nhạc tắt màn hình\nChạm bất kỳ đâu để sáng lại"
+                    "🌙 Thỏ Khờ đang phát nhạc tắt màn hình\nChị Mina chạm bất kỳ đâu để sáng lại nhé"
                 }
                 textSize = 11f
                 setTextColor(Color.parseColor("#CCFFFFFF"))
@@ -1921,7 +1921,7 @@ T AO1 K ER1 Z IH1 NG L AY1 :3.4 #0.015 @Thỏ_Khờ_dừng_lại
 
         return builder
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Mina Bridge -> Lily VIP")
+            .setContentTitle("🐰 Robot Thỏ Khờ • Chủ nhân: Chị Mina")
             .setContentText(text)
             .setOngoing(true)
             .setContentIntent(openUiPi)

@@ -187,7 +187,7 @@ class MainActivity : Activity() {
 
         // 1. Huy hiệu trạng thái
         tvStateBadge = TextView(this).apply {
-            text = "● LILY MẶC ĐỊNH • 18 GIA SƯ & MCP SẴN SÀNG"
+            text = "● ROBOT THỎ KHỜ • CHỦ NHÂN: CHỊ MINA • 18 GIA SƯ ONLINE"
             textSize = 10.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
@@ -205,7 +205,7 @@ class MainActivity : Activity() {
         }
 
         tvActiveTutor = TextView(this).apply {
-            text = "Đang chọn: Trợ lý chính"
+            text = "Đang chọn: Thỏ Khờ (Robot của chị Mina)"
             textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#38BDF8"))
@@ -213,7 +213,7 @@ class MainActivity : Activity() {
         activeCard.addView(tvActiveTutor)
 
         tvActiveSubtitle = TextView(this).apply {
-            text = "Mic nhường 100% cho Lily VIP • MCP 127.0.0.1:8765"
+            text = "Chủ nhân: Chị Mina kute dễ thương xinh đẹp • MCP 127.0.0.1:8765"
             textSize = 9.5f
             setTextColor(Color.parseColor("#CBD5E1"))
         }
@@ -552,8 +552,9 @@ class MainActivity : Activity() {
 
         // 6. Chân trang địa chỉ MCP gắn vào Lily
         val tvMcpInfo = TextView(this).apply {
-            text = "Link MCP (Truy vấn) gắn vào Lily v1.2.4:\n" +
-                "• 18 Gia sư: http://127.0.0.1:${MinaLocalMcpServer.PORT}/tutor\n" +
+            text = "Link MCP gắn vào Lily v1.2.5 (🐰 Thỏ Khờ của chị Mina kute dễ thương xinh đẹp):\n" +
+                "• MCP Chuẩn: http://127.0.0.1:${MinaLocalMcpServer.PORT}/mcp\n" +
+                "• Nhân vật & 18 Gia sư: http://127.0.0.1:${MinaLocalMcpServer.PORT}/tutor\n" +
                 "• Kho Nhạc Nền: http://127.0.0.1:${MinaLocalMcpServer.PORT}/music\n" +
                 "• Nguồn & Pin: http://127.0.0.1:${MinaLocalMcpServer.PORT}/power\n" +
                 "• Robot ROSA: http://127.0.0.1:${MinaLocalMcpServer.PORT}/robot"
@@ -576,13 +577,13 @@ class MainActivity : Activity() {
         tvActiveSubtitle.text = "${active.subtitle} • ${if (kwsOn) "Đang bật gọi \"Hi Thỏ Khờ / Thỏ Khờ ơi\"" else "Đang tắt gọi rảnh tay"}"
 
         if (!kwsOn) {
-            tvStateBadge.text = "● CHẾ ĐỘ THỦ CÔNG • MCP 18 GIA SƯ & ROBOT ONLINE"
+            tvStateBadge.text = "● ROBOT THỎ KHỜ CỦA CHỊ MINA • MCP 18 GIA SƯ ONLINE"
             tvStateBadge.background = roundedBg(Color.parseColor("#15803D"), radiusDp = 6)
         } else if (MinaBridgeService.currentState == MinaBridgeService.STATE_LISTENING) {
-            tvStateBadge.text = "● ĐANG NGHE \"HI THỎ KHỜ\" / \"THỎ KHỜ ƠI\" • SẴN SÀNG"
+            tvStateBadge.text = "● THỎ KHỜ ĐANG NGHE \"HI THỎ KHỜ / THỎ KHỜ ƠI\" CỦA CHỊ MINA"
             tvStateBadge.background = roundedBg(Color.parseColor("#15803D"), radiusDp = 6)
         } else {
-            tvStateBadge.text = "⇄ ĐANG NHƯỜNG MIC CHO LILY VIP ĐÀM THOẠI"
+            tvStateBadge.text = "⇄ THỎ KHỜ ĐANG TRÒ CHUYỆN VỚI CHỊ MINA"
             tvStateBadge.background = roundedBg(Color.parseColor("#0284C7"), radiusDp = 6)
         }
 

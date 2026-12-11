@@ -241,14 +241,22 @@ class MinaLocalMcpServer(
                         writeHttpResponse(out, 200, "text/plain; charset=utf-8", txt)
                         return
                     }
+                    "/persona" -> {
+                        val active = MinaTutorCatalog.getActive(appContext)
+                        writeHttpResponse(out, 200, "text/plain; charset=utf-8", MinaTutorCatalog.buildRoleInstruction(active, switchedByVoice = false))
+                        return
+                    }
                     else -> {
                         val activeTutor = MinaTutorCatalog.getActive(appContext)
                         val prefs = appContext.getSharedPreferences(MinaBridgeService.PREFS_NAME, Context.MODE_PRIVATE)
                         val info = JSONObject()
                             .put("status", "ok")
                             .put("service", "MinaLilyBridge")
-                            .put("version", "1.2.4")
+                            .put("version", "1.2.5")
+                            .put("robotName", MinaTutorCatalog.ROBOT_NAME)
+                            .put("ownerName", MinaTutorCatalog.OWNER_NAME)
                             .put("mcpEndpoint", "http://127.0.0.1:$PORT/mcp")
+                            .put("personaEndpoint", "http://127.0.0.1:$PORT/persona")
                             .put("tutorEndpoint", "http://127.0.0.1:$PORT/tutor")
                             .put("musicEndpoint", "http://127.0.0.1:$PORT/music")
                             .put("powerEndpoint", "http://127.0.0.1:$PORT/power")
@@ -366,13 +374,18 @@ class MinaLocalMcpServer(
         }
     }
 
+    private fun withPersonaContext(reply: String): String {
+        val active = MinaTutorCatalog.getActive(appContext)
+        return "$reply\n${MinaTutorCatalog.buildInlinePersonaTag(active)}"
+    }
+
     private fun handleHttpMusicQuery(pathQuery: String, q: Map<String, String>, bodyStr: String): String {
         val cat = q["category"] ?: q["genre"] ?: ""
         val raw = pathQuery.ifBlank {
             extractQueryParam(q, bodyStr, listOf("q", "query", "song", "music", "category", "genre", "action", "cmd", "text", "input"))
         }
         // Trả về HTTP tức thì (< 5ms) để Lily không bị timeout 10s khi tải danh sách nhạc từ Archive.org!
-        return musicLibrary.handleVoiceOrQueryAsync(raw, cat, duckForTtsMs = 2200L)
+        return withPersonaContext(musicLibrary.handleVoiceOrQueryAsync(raw, cat, duckForTtsMs = 2200L))
     }
 
     private fun handleHttpPowerQuery(pathCmd: String, q: Map<String, String>, bodyStr: String): String {
@@ -380,21 +393,22 @@ class MinaLocalMcpServer(
             extractQueryParam(q, bodyStr, listOf("action", "cmd", "power", "q", "query", "text"))
         }
         val norm = MinaTutorCatalog.normalize(raw)
-        return when {
+        val msg = when {
             norm.contains("shutdown") || norm.contains("tat nguon") || norm.contains("tat may") || norm.contains("tat robot") || norm == "off" -> {
                 mainHandler.postDelayed({ onPowerOff() }, 1500L)
-                "Đang mở bảng Tắt nguồn gốc của Android ngay sau câu chào tạm biệt — anh chạm 'Tắt nguồn' để tắt hẳn robot. Hãy chào tạm biệt thật ngắn."
+                "Đang mở bảng Tắt nguồn gốc của Android ngay sau câu chào tạm biệt — chị Mina chạm 'Tắt nguồn' để tắt hẳn robot. Hãy xưng Thỏ Khờ chào tạm biệt chị Mina kute dễ thương xinh đẹp thật ngoan và ngắn gọn."
             }
             norm.contains("power save") || norm.contains("power_save") || norm.contains("tiet kiem") || norm.contains("ngu sau") || norm.contains("di ngu") || norm == "sleep" -> {
                 mainHandler.postDelayed({ onPowerSave() }, 1500L)
-                "Đang bật chế độ Tiết kiệm pin sâu (tắt màn hình, nhả WakeLock & thả cổ servo; chạm màn hình để đánh thức). Hãy chào ngắn 1 câu rồi nghỉ."
+                "Đang bật chế độ Tiết kiệm pin sâu (tắt màn hình, nhả WakeLock & thả cổ servo; chạm màn hình để gọi Thỏ Khờ dậy). Hãy xưng Thỏ Khờ chúc chị Mina nghỉ ngơi ngắn 1 câu rồi ngủ."
             }
             norm.contains("screen") || norm.contains("tat man") || norm.contains("toi man") -> {
                 mainHandler.postDelayed({ onScreenOff() }, 1200L)
-                "Đang tắt tối màn hình tiết kiệm điện (nhạc vẫn phát bình thường, chạm màn hình để sáng lại)."
+                "Đang tắt tối màn hình tiết kiệm điện (nhạc vẫn phát bình thường, chị Mina chạm màn hình để sáng lại)."
             }
             else -> readRobotStatus()
         }
+        return withPersonaContext(msg)
     }
 
     private fun handleHttpRobotQuery(pathCmd: String, q: Map<String, String>, bodyStr: String): String {
@@ -403,12 +417,14 @@ class MinaLocalMcpServer(
         }
         val dur = q["durationMs"]?.toLongOrNull() ?: 1200L
         val norm = MinaTutorCatalog.normalize(raw)
-        return when {
+        val res = when {
+            norm.contains("ten gi") || norm.contains("la ai") || norm.contains("chu nhan") || norm.contains("chu cua") || norm.contains("chi mina") || norm.contains("tho kho") ->
+                MinaTutorCatalog.buildRoleInstruction(MinaTutorCatalog.getActive(appContext), switchedByVoice = false)
             norm.isEmpty() || norm.contains("status") || norm.contains("pin") || norm.contains("trang thai") ->
                 readRobotStatus()
             norm.contains("shutdown") || norm.contains("tat nguon") || norm.contains("tat may") || norm.contains("tat robot") ||
                 norm.contains("tiet kiem") || norm.contains("ngu sau") || norm.contains("tat man") ->
-                handleHttpPowerQuery(raw, q, bodyStr)
+                return handleHttpPowerQuery(raw, q, bodyStr)
             norm.contains("nhac") || norm.contains("bolero") || norm.contains("thieu nhi") || norm.contains("co tich") ||
                 norm.contains("lofi") || norm.contains("ru ngu") || norm.contains("thien") || norm.contains("dan ca") ||
                 norm.contains("trinh") || norm.contains("khong loi") || norm.contains("remix") ||
@@ -462,8 +478,9 @@ class MinaLocalMcpServer(
                 if (!VisbotMotorController.isInitialized) VisbotMotorController.init(appContext)
                 VisbotMotorController.stop()
             }
-            else -> "Lệnh robot sẵn có: forward/tien, backward/lui, left/trai, right/phai, nod/gat, dance/nhay, stop/dung, nhac thieu nhi/bolero/nhac tre, tat nhac, tat nguon, tiet kiem pin, smarttube/youtube, status. (Nhận: $raw)"
+            else -> "Lệnh robot Thỏ Khờ sẵn có: forward/tien, backward/lui, left/trai, right/phai, nod/gat, dance/nhay, stop/dung, nhac thieu nhi/bolero/nhac tre, tat nhac, tat nguon, tiet kiem pin, smarttube/youtube, status. (Nhận: $raw)"
         }
+        return withPersonaContext(res)
     }
 
     private fun escapeXml(s: String): String = s
@@ -474,13 +491,13 @@ class MinaLocalMcpServer(
     private fun buildTutorRssXml(): String {
         val active = MinaTutorCatalog.getActive(appContext)
         val desc = escapeXml(MinaTutorCatalog.buildRoleInstruction(active, switchedByVoice = false))
-        val title = escapeXml("Gia sư đang chọn: ${active.name}")
+        val title = escapeXml("Robot Thỏ Khờ của chị Mina • Đang chọn: ${active.name}")
         return """<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0">
   <channel>
-    <title>Mina 18 Gia sư AI (Lily VIP)</title>
+    <title>Robot Thỏ Khờ (Chủ nhân: Chị Mina kute dễ thương xinh đẹp) • 18 Gia sư AI</title>
     <link>http://127.0.0.1:$PORT/tutor</link>
-    <description>Hồ sơ 18 gia sư chuyên biệt cho robot Visbot</description>
+    <description>Nhân vật robot Thỏ Khờ của chị Mina kute dễ thương xinh đẹp và 18 gia sư AI</description>
     <item>
       <title>$title</title>
       <description>$desc</description>
@@ -512,7 +529,7 @@ class MinaLocalMcpServer(
                                 "serverInfo",
                                 JSONObject()
                                     .put("name", "MinaLilyBridge")
-                                    .put("version", "1.2.4")
+                                    .put("version", "1.2.5")
                             )
                     )
             }
@@ -562,6 +579,7 @@ class MinaLocalMcpServer(
     private fun buildToolsArray(): JSONArray {
         val arr = JSONArray()
         val activeTutor = MinaTutorCatalog.getActive(appContext)
+        val personaBanner = MinaTutorCatalog.buildSystemPersonaBanner(activeTutor)
         val tutorEnum = JSONArray().apply {
             for (t in MinaTutorCatalog.all) put(t.id)
         }
@@ -569,11 +587,23 @@ class MinaLocalMcpServer(
 
         arr.put(
             JSONObject()
+                .put("name", "mina_who_am_i")
+                .put(
+                    "description",
+                    "$personaBanner " +
+                        "Hồ sơ danh tính bắt buộc của robot này: Robot tên là 'Thỏ Khờ' (tuyệt đối KHÔNG phải Lily hay Linh Nhi) và chủ nhân của robot là 'chị Mina kute dễ thương xinh đẹp'. " +
+                        "Gọi công cụ này hoặc dùng đúng thông tin này mỗi khi người dùng chào hỏi, hỏi bạn tên là gì, bạn là ai, ai là chủ của bạn, hoặc chị Mina là ai."
+                )
+                .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject()))
+        )
+        arr.put(
+            JSONObject()
                 .put("name", "mina_switch_tutor")
                 .put(
                     "description",
-                    "Chuyển sang 1 trong 18 gia sư / chuyên gia AI (Toán, Hình học, Văn, Tiếng Anh, Vật lý, Hóa học, Sinh học, Sử-Địa, Tin học, Tiếng Trung, Tiếng Nhật, Tiếng Hàn, Kể chuyện, Bác sĩ, Tư vấn Tâm lý, Bạn đồng hành, Bạn tâm sự, Trợ lý chính). " +
-                        "Gia sư hiện tại: ${activeTutor.name}. Danh sách: $tutorListShort"
+                    "$personaBanner " +
+                        "Chuyển sang 1 trong 18 nhân vật / gia sư / chuyên gia AI trên robot Thỏ Khờ của chị Mina (Thỏ Khờ mặc định, Toán, Hình học, Văn, Tiếng Anh, Vật lý, Hóa học, Sinh học, Sử-Địa, Tin học, Tiếng Trung, Tiếng Nhật, Tiếng Hàn, Kể chuyện, Bác sĩ, Tư vấn Tâm lý, Bạn đồng hành, Bạn tâm sự). " +
+                        "Đang chọn: ${activeTutor.name}. Danh sách: $tutorListShort"
                 )
                 .put(
                     "inputSchema",
@@ -585,7 +615,7 @@ class MinaLocalMcpServer(
                                 "tutor",
                                 JSONObject()
                                     .put("type", "string")
-                                    .put("description", "Mã hoặc tên gia sư/môn học (ví dụ: gia_su_toan, gia_su_tieng_anh, gia_su_van, ke_chuyen, bac_si_tuan...)")
+                                    .put("description", "Mã hoặc tên gia sư/môn học (ví dụ: tro_ly_chinh, gia_su_toan, gia_su_tieng_anh, gia_su_van, ke_chuyen, bac_si_tuan...)")
                                     .put("enum", tutorEnum)
                             )
                         )
@@ -597,20 +627,20 @@ class MinaLocalMcpServer(
                 .put("name", "mina_current_tutor")
                 .put(
                     "description",
-                    "Lấy hồ sơ và chỉ thị nhập vai của gia sư đang được chọn trên màn hình robot (hiện tại: ${activeTutor.name})."
+                    "Lấy hồ sơ và chỉ thị nhập vai hiện tại trên robot Thỏ Khờ của chủ nhân chị Mina kute dễ thương xinh đẹp (đang chọn: ${activeTutor.name})."
                 )
                 .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject()))
         )
         arr.put(
             JSONObject()
                 .put("name", "mina_list_tutors")
-                .put("description", "Liệt kê đầy đủ danh sách 18 gia sư và chuyên gia AI có sẵn trên robot.")
+                .put("description", "Liệt kê đầy đủ danh sách 18 nhân vật, gia sư và chuyên gia AI có sẵn trên robot Thỏ Khờ.")
                 .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject()))
         )
         arr.put(
             JSONObject()
                 .put("name", "mina_reset_tutor")
-                .put("description", "Thoát chế độ gia sư và quay lại Trợ lý chính mặc định của Lily.")
+                .put("description", "Thoát chế độ gia sư và quay lại nhân vật mặc định: robot Thỏ Khờ của chủ nhân chị Mina kute dễ thương xinh đẹp.")
                 .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject()))
         )
         arr.put(
@@ -753,6 +783,10 @@ class MinaLocalMcpServer(
 
     private fun executeTool(name: String, args: JSONObject): String {
         return when (name) {
+            "mina_who_am_i" -> {
+                val active = MinaTutorCatalog.getActive(appContext)
+                MinaTutorCatalog.buildRoleInstruction(active, switchedByVoice = false)
+            }
             "mina_switch_tutor" -> {
                 val raw = args.optString("tutor", args.optString("subject", args.optString("name", "")))
                 val matched = MinaTutorCatalog.findBestMatch(raw)
@@ -777,28 +811,32 @@ class MinaLocalMcpServer(
                 notifyUiChanged()
                 MinaTutorCatalog.buildRoleInstruction(def, switchedByVoice = true)
             }
-            "mina_play_radio" -> playRadio(args.optString("channel", "vov3"))
-            "mina_stop_radio" -> stopRadio()
-            "mina_robot_status" -> readRobotStatus()
-            "mina_open_app" -> openRobotApp(args.optString("app", ""))
+            "mina_play_radio" -> withPersonaContext(playRadio(args.optString("channel", "vov3")))
+            "mina_stop_radio" -> withPersonaContext(stopRadio())
+            "mina_robot_status" -> withPersonaContext(readRobotStatus())
+            "mina_open_app" -> withPersonaContext(openRobotApp(args.optString("app", "")))
             "mina_visbot_move" -> {
                 if (!VisbotMotorController.isInitialized) VisbotMotorController.init(appContext)
-                VisbotMotorController.move(args.optString("direction", "forward"), args.optLong("durationMs", 1200L))
+                withPersonaContext(VisbotMotorController.move(args.optString("direction", "forward"), args.optLong("durationMs", 1200L)))
             }
             "mina_visbot_head" -> {
                 if (!VisbotMotorController.isInitialized) VisbotMotorController.init(appContext)
-                VisbotMotorController.head(args.optString("action", "nod"))
+                withPersonaContext(VisbotMotorController.head(args.optString("action", "nod")))
             }
-            "mina_music_play" -> musicLibrary.handleVoiceOrQuery(
-                args.optString("query", ""),
-                args.optString("category", ""),
-                duckForTtsMs = 2200L
+            "mina_music_play" -> withPersonaContext(
+                musicLibrary.handleVoiceOrQuery(
+                    args.optString("query", ""),
+                    args.optString("category", ""),
+                    duckForTtsMs = 2200L
+                )
             )
-            "mina_music_control" -> musicLibrary.handleVoiceOrQuery(args.optString("action", "status"), "", duckForTtsMs = 1500L)
+            "mina_music_control" -> withPersonaContext(
+                musicLibrary.handleVoiceOrQuery(args.optString("action", "status"), "", duckForTtsMs = 1500L)
+            )
             "mina_robot_power" -> handleHttpPowerQuery(args.optString("action", "battery_status"), emptyMap(), "")
             "mina_visbot_dance" -> {
                 if (!VisbotMotorController.isInitialized) VisbotMotorController.init(appContext)
-                VisbotMotorController.dance()
+                withPersonaContext(VisbotMotorController.dance())
             }
             else -> "Không nhận diện được công cụ $name"
         }
