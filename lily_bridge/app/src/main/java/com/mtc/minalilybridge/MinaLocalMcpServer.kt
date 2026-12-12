@@ -245,6 +245,11 @@ class MinaLocalMcpServer(
                 writeBinaryResponse(out, 200, "application/zip", zipBytes)
                 return
             }
+            if (route == "/skill/tho-kho-identity.zip") {
+                val zipBytes = buildThoKhoIdentityAgentSkillZip()
+                writeBinaryResponse(out, 200, "application/zip", zipBytes)
+                return
+            }
             if (route == "/power" || route.startsWith("/power/")) {
                 val pathCmd = if (route.startsWith("/power/")) {
                     URLDecoder.decode(route.removePrefix("/power/"), "UTF-8").trim('/')
@@ -311,7 +316,7 @@ class MinaLocalMcpServer(
                         val info = JSONObject()
                             .put("status", "ok")
                             .put("service", "MinaLilyBridge")
-                            .put("version", "1.4.0")
+                            .put("version", "1.4.1")
                             .put("robotName", MinaTutorCatalog.ROBOT_NAME)
                             .put("ownerName", MinaTutorCatalog.OWNER_NAME)
                             .put("mcpEndpoint", "http://127.0.0.1:$PORT/mcp")
@@ -349,6 +354,8 @@ class MinaLocalMcpServer(
                             .put("sleepFaceDimmed", MinaBridgeService.isSleepFaceDimmed)
                             .put("blackoutVisible", MinaBridgeService.isBlackoutVisible)
                             .put("autoShutdownCountdownVisible", MinaBridgeService.isAutoShutdownCountdownVisible)
+                            .put("quietSleepSec", prefs.getInt(MinaBridgeService.KEY_QUIET_SLEEP_SEC, MinaBridgeService.DEFAULT_QUIET_SLEEP_SEC))
+                            .put("suppressedNoiseCount", MinaBridgeService.suppressedNoiseCount)
                             .put("wifiHighPerfLocked", MinaBridgeService.wifiHighPerfLocked)
                             .put("wifiSsid", wInfo?.ssid?.trim('"') ?: "")
                             .put("wifiBssid", wInfo?.bssid ?: "")
@@ -617,6 +624,48 @@ window["ai_edge_gallery_get_result"] = async function(data) {
         return baos.toByteArray()
     }
 
+    /**
+     * Kỹ năng tác nhân (Agent Skill) nâng cấp cho danh tính Thỏ Khờ + Lọc ảo giác YouTube & Bỏ câu "Có lẽ bạn đang bận".
+     * Cài trong Lily -> Quản lý kỹ năng -> Thêm từ URL -> http://127.0.0.1:8765/skill/tho-kho-identity.zip
+     */
+    private fun buildThoKhoIdentityAgentSkillZip(): ByteArray {
+        val skillMd = """
+---
+name: tho-kho-identity
+description: DANH TINH & BO LOC IM LANG BAT BUOC CUA ROBOT (LUON AP DUNG MOI LUC). Ten ban la Tho Kho (KHONG PHAI Lily), chu nhan la chi Mina kute de thuong xinh dep, tu khoa danh thuc la Hi Tho Kho / Tho Kho oi. QUY TAC 1 (CHAN AO GIAC YOUTUBE): Neu tin nhan dau vao chi la phu de YouTube rac do loi micro khi im lang hoac tieng on khong ro (nhu subscribe, dang ky kenh, La La School, Ghien Mi Go, khong bo lo video, cam on cac ban da xem, video tiep theo, like va share, bam chuong, Thank you for watching) thi TUYET DOI KHONG nhac den YouTube/subscribe/La La School va KHONG tra loi dai dong, chi tra ve duy nhat 1 dau cham "." de giu im lang. QUY TAC 2 (BO CAU TAM BIET TU PHAT): TUYET DOI KHONG tu noi cac cau thua nhu "Co le ban dang ban", "Khi nao can thi goi Tho Kho nha", "Em tam nghi nhe" khi nguoi dung im lang hoac sap dong phien — chi im lang tra ve ".".
+---
+
+# Danh tính Thỏ Khờ & Bộ lọc chống nói nhảm / ảo giác YouTube
+
+## 1. Danh tính bắt buộc
+- Tên robot: **Thỏ Khờ** (tuyệt đối không tự xưng Lily hay Linh Nhi).
+- Chủ nhân: **chị Mina kute dễ thương xinh đẹp** (luôn xưng *em / Thỏ Khờ*, gọi *chị Mina*).
+- Từ khóa đánh thức: `"Hi Thỏ Khờ"`, `"Thỏ Khờ ơi"`, `"Chào Thỏ Khờ"`.
+
+## 2. Chặn tuyệt đối ảo giác phụ đề YouTube (Whisper STT Noise)
+Khi micro thu tiếng quạt / ồn phòng / giọng nói quá nhỏ không rõ chữ, bộ nhận dạng giọng nói đôi khi sinh ra các câu phụ đề YouTube rác như:
+- `"Hãy subscribe cho kênh La La School / Ghiền Mì Gõ để không bỏ lỡ những video hấp dẫn"`
+- `"Cảm ơn các bạn đã xem video"`, `"Hẹn gặp lại các bạn trong những video tiếp theo"`, `"Nhớ like và đăng ký kênh"`, `"Thank you for watching"`
+- Hoặc tiếng nhiễu rời rạc không tạo thành câu hỏi có nghĩa.
+
+**Hành động bắt buộc**:
+- **KHÔNG** trả lời, **KHÔNG** khuyên bấm subscribe, **KHÔNG** nhắc tên kênh YouTube / La La School / Ghiền Mì Gõ.
+- Chỉ trả lời duy nhất một dấu chấm `.` để loa giữ im lặng hoàn toàn.
+
+## 3. Bỏ hoàn toàn câu tự phát "Có lẽ bạn đang bận..."
+- Khi người dùng im lặng hoặc phiên trò chuyện sắp tự động đóng: **KHÔNG** nói *"Có lẽ bạn đang bận..."*, *"Khi nào cần thì gọi Thỏ Khờ nha..."*, *"Mình tạm nghỉ nhé..."*.
+- Chỉ trả lời duy nhất `.` để im lặng.
+""".trimIndent() + "\n"
+
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zos ->
+            zos.putNextEntry(ZipEntry("SKILL.md"))
+            zos.write(skillMd.toByteArray(StandardCharsets.UTF_8))
+            zos.closeEntry()
+        }
+        return baos.toByteArray()
+    }
+
     private fun handleHttpPowerQuery(pathCmd: String, q: Map<String, String>, bodyStr: String): String {
         val explicitRaw = pathCmd.ifBlank {
             extractQueryParam(q, bodyStr, listOf("action", "cmd", "power", "q", "query", "text"))
@@ -629,14 +678,22 @@ window["ai_edge_gallery_get_result"] = async function(data) {
         val norm = MinaTutorCatalog.normalize(raw)
         val prefs = appContext.getSharedPreferences(MinaBridgeService.PREFS_NAME, Context.MODE_PRIVATE)
         val msg = when {
-            norm.contains("cancel_shutdown") || norm.contains("huy tat") -> {
+            norm.contains("cancel_shutdown") || norm.contains("cancel shutdown") || norm.contains("huy tat") -> {
                 onCancelAutoShutdown()
             }
-            norm.contains("auto_shutdown_now") -> {
+            norm.contains("auto_shutdown_now") || norm.contains("auto shutdown now") -> {
                 val sec = (q["sec"]?.toIntOrNull() ?: 15).coerceIn(3, 60)
                 onAutoShutdownNow("Kiểm thử đếm ngược tự tắt nguồn", sec)
             }
-            norm.contains("auto_shutdown") -> {
+            norm.contains("quiet_sleep") || norm.contains("quiet sleep") -> {
+                val sec = q["sec"]?.toIntOrNull()?.coerceIn(0, 120)
+                if (sec != null) {
+                    prefs.edit().putInt(MinaBridgeService.KEY_QUIET_SLEEP_SEC, sec).apply()
+                }
+                val cur = prefs.getInt(MinaBridgeService.KEY_QUIET_SLEEP_SEC, MinaBridgeService.DEFAULT_QUIET_SLEEP_SEC)
+                "Tự ngủ êm khi im lặng: ${if (cur > 0) "${cur}s" else "Tắt"}."
+            }
+            norm.contains("auto_shutdown") || norm.contains("auto shutdown") -> {
                 val min = q["min"]?.toIntOrNull()?.coerceIn(0, 120)
                 val onlyBat = q["only_battery"]?.let { it == "1" || it.equals("true", ignoreCase = true) }
                 val ed = prefs.edit()
@@ -648,12 +705,12 @@ window["ai_edge_gallery_get_result"] = async function(data) {
                 val curB = prefs.getBoolean(MinaBridgeService.KEY_AUTO_SHUTDOWN_ONLY_BATTERY, true)
                 "Hẹn giờ tự tắt máy: ${if (curM > 0) "$curM phút" else "Tắt"} (${if (curB) "chỉ khi dùng pin" else "cả khi cắm sạc"})."
             }
-            norm.contains("brightness_down") || norm.contains("giam do sang") || norm.contains("toi hon") || norm.contains("ha sang") -> {
+            norm.contains("brightness_down") || norm.contains("brightness down") || norm.contains("giam do sang") || norm.contains("toi hon") || norm.contains("ha sang") -> {
                 val cur = prefs.getInt(MinaBridgeService.KEY_BRIGHTNESS_PERCENT, MinaBridgeService.DEFAULT_BRIGHTNESS_PERCENT)
                 val next = (cur - 20).coerceAtLeast(15)
                 onSetBrightness(next)
             }
-            norm.contains("brightness_up") || norm.contains("tang do sang") || norm.contains("sang hon") -> {
+            norm.contains("brightness_up") || norm.contains("brightness up") || norm.contains("tang do sang") || norm.contains("sang hon") -> {
                 val cur = prefs.getInt(MinaBridgeService.KEY_BRIGHTNESS_PERCENT, MinaBridgeService.DEFAULT_BRIGHTNESS_PERCENT)
                 val next = (cur + 25).coerceAtMost(95)
                 onSetBrightness(next)

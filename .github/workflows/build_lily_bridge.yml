@@ -45,19 +45,19 @@ jobs:
             exit $RC
           fi
           set -e
-          cp lily_bridge/app/build/outputs/apk/release/app-release.apk Mina_Lily_Bridge_v1.4.0_release.apk
-          ls -lh Mina_Lily_Bridge_v1.4.0_release.apk
+          cp lily_bridge/app/build/outputs/apk/release/app-release.apk Mina_Lily_Bridge_v1.4.1_release.apk
+          ls -lh Mina_Lily_Bridge_v1.4.1_release.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Mina_Lily_Bridge_v1.4.0_release
-          path: Mina_Lily_Bridge_v1.4.0_release.apk
+          name: Mina_Lily_Bridge_v1.4.1_release
+          path: Mina_Lily_Bridge_v1.4.1_release.apk
 
       - name: Publish Release Asset for Direct Download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: lily-bridge-v1.4.0
-          name: "Mina Lily Bridge v1.4.0 (3-Tier Battery Saver, 45% Brightness, Sleep Dimming & 10-Min Auto Power-Off)"
-          files: Mina_Lily_Bridge_v1.4.0_release.apk
+          tag_name: lily-bridge-v1.4.1
+          name: "Mina Lily Bridge v1.4.1 (Quiet 25s Auto-Sleep, Anti-YouTube Whisper Hallucination Guard & tho-kho-identity Skill)"
+          files: Mina_Lily_Bridge_v1.4.1_release.apk
           prerelease: false

@@ -37,6 +37,31 @@ class MinaPowerAccessibilityService : AccessibilityService() {
             "Cô Kim", "Thầy Toàn", "Thầy Hải", "Trung Kiên", "Nam Minh"
         )
 
+        // Các cụm phụ đề YouTube rác kinh điển do Whisper STT tự bịa khi nghe im lặng / tiếng quạt / tạp âm không rõ
+        private val WHISPER_YOUTUBE_HALLUCINATIONS = listOf(
+            "subscribe", "subcribe", "la la school", "lala school", "ghien mi go",
+            "dang ky kenh", "khong bo lo", "video hap dan", "video moi nhat",
+            "cam on cac ban da xem", "hen gap lai cac ban trong nhung video",
+            "nhung video tiep theo", "like va share", "bam chuong", "kenh youtube",
+            "phu de boi", "chuyen ngu boi", "thank you for watching", "thanks for watching",
+            "please subscribe", "forget to subscribe", "amara.org"
+        )
+
+        // Các câu tạm biệt tự phát thừa thãi của máy chủ khi người dùng im lặng
+        private val IDLE_FAREWELL_PHRASES = listOf(
+            "co le ban dang ban", "co le chi dang ban", "khi nao can thi goi",
+            "ban dang ban", "hen gap lai sau nhe", "em tam nghi nhe",
+            "minh tam nghi nhe", "khong nghe thay ban noi", "khong nghe thay gi"
+        )
+
+        data class ActiveChatScan(
+            val signature: String,
+            val isHallucination: Boolean,
+            val isIdleFarewell: Boolean,
+            val isSpeakingUi: Boolean,
+            val matchedSnippet: String
+        )
+
         @Volatile
         private var instanceRef: WeakReference<MinaPowerAccessibilityService>? = null
 
@@ -154,6 +179,93 @@ class MinaPowerAccessibilityService : AccessibilityService() {
             if (!t.isNullOrEmpty()) out.add(t)
             for (i in 0 until node.childCount) {
                 collectLeafTexts(node.getChild(i), out)
+            }
+        }
+
+        /**
+         * Quét nhanh bong bóng chat mới nhất trên màn hình Lily VIP để:
+         * 1. Nhận diện tin nhắn mới thật sự (reset bộ đếm ngủ êm 25 giây).
+         * 2. Phát hiện tức thì ảo giác phụ đề YouTube của Whisper ("subscribe", "La La School", "Ghiền Mì Gõ"...)
+         *    hoặc câu chào tự phát thừa ("Có lẽ bạn đang bận, khi nào cần thì gọi Thỏ Khờ...") để ngắt loa ngay lập tức!
+         */
+        fun scanActiveLilyChat(): ActiveChatScan? {
+            val svc = instanceRef?.get() ?: return null
+            return try {
+                val root = svc.rootInActiveWindow ?: return null
+                if (root.packageName?.toString() != MinaBridgeService.LILY_PKG) return null
+                if (isNavigationDrawerOpen(root) || isSubPage(root) || isAssistantsListPage(root)) return null
+
+                val speakingUi = hasExactTextNode(root, "Dừng nói") || hasAnyTextContaining(root, listOf("Đang nói"))
+                val listNode = findChatScrollContainer(root) ?: return ActiveChatScan(
+                    signature = "",
+                    isHallucination = false,
+                    isIdleFarewell = false,
+                    isSpeakingUi = speakingUi,
+                    matchedSnippet = ""
+                )
+
+                val recentRows = ArrayList<Pair<Int, String>>()
+                for (i in 0 until listNode.childCount) {
+                    val row = listNode.getChild(i) ?: continue
+                    val r = Rect()
+                    row.getBoundsInScreen(r)
+                    if (r.isEmpty) continue
+                    val texts = ArrayList<String>()
+                    collectLeafTexts(row, texts)
+                    val joined = texts.joinToString(" ").trim()
+                    if (joined.isNotEmpty()) {
+                        recentRows.add(r.bottom to joined)
+                    }
+                }
+                if (recentRows.isEmpty()) {
+                    return ActiveChatScan("", false, false, speakingUi, "")
+                }
+                recentRows.sortBy { it.first }
+                val tail = recentRows.takeLast(2)
+                val latestText = tail.last().second
+                val combinedTail = tail.joinToString(" | ") { it.second }
+                val normTail = MinaTutorCatalog.normalize(combinedTail)
+
+                val matchedHallu = WHISPER_YOUTUBE_HALLUCINATIONS.firstOrNull { normTail.contains(it) }
+                val matchedFarewell = IDLE_FAREWELL_PHRASES.firstOrNull { normTail.contains(it) }
+
+                ActiveChatScan(
+                    signature = latestText.take(120),
+                    isHallucination = matchedHallu != null,
+                    isIdleFarewell = matchedFarewell != null,
+                    isSpeakingUi = speakingUi,
+                    matchedSnippet = matchedHallu ?: matchedFarewell ?: ""
+                )
+            } catch (e: Throwable) {
+                Log.w(TAG, "scanActiveLilyChat warning: ${e.message}")
+                null
+            }
+        }
+
+        /**
+         * Ngắt loa Lily VIP tức thì (< 300ms) khi phát hiện ảo giác YouTube hoặc câu "Có lẽ bạn đang bận",
+         * sau đó nhẹ nhàng đưa về Gương mặt ngủ Thỏ Khờ (z z Z) không phát thêm tiếng ồn thừa.
+         */
+        fun suppressUnwantedLilySpeech(context: android.content.Context, reason: String, sleepAfter: Boolean = true) {
+            Log.w(TAG, "suppressUnwantedLilySpeech($reason, sleepAfter=$sleepAfter)")
+            mainHandler.post {
+                val svc = instanceRef?.get()
+                if (svc != null) {
+                    val root = safeRoot(svc)
+                    if (root != null && root.packageName?.toString() == MinaBridgeService.LILY_PKG) {
+                        val stopSpeakBtn = findNodeByExactText(root, "Dừng nói")
+                            ?: findNodeByExactText(root, "Dừng nghe")
+                        if (stopSpeakBtn != null) {
+                            tapNodeBounds(svc, stopSpeakBtn, 252f, 216f)
+                            Log.i(TAG, "Suppressed unwanted Lily TTS via '${stopSpeakBtn.text}'")
+                        }
+                    }
+                }
+                if (sleepAfter) {
+                    mainHandler.postDelayed({
+                        enterThoKhoSleepMode(context, reason)
+                    }, 180L)
+                }
             }
         }
 

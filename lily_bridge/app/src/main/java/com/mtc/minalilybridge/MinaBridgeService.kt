@@ -84,11 +84,13 @@ class MinaBridgeService : Service() {
         const val KEY_AUTO_SHUTDOWN_ONLY_BATTERY = "auto_shutdown_only_battery"
         const val KEY_AUTO_SCREEN_OFF_SEC = "auto_screen_off_sec"
         const val KEY_LOW_BATTERY_SHUTDOWN_PCT = "low_battery_shutdown_pct"
+        const val KEY_QUIET_SLEEP_SEC = "quiet_lily_sleep_sec"
 
         const val DEFAULT_BRIGHTNESS_PERCENT = 45
         const val DEFAULT_AUTO_SHUTDOWN_MINUTES = 10
         const val DEFAULT_AUTO_SCREEN_OFF_SEC = 120
         const val DEFAULT_LOW_BATTERY_SHUTDOWN_PCT = 8
+        const val DEFAULT_QUIET_SLEEP_SEC = 25
 
         const val ACTION_START_LISTENING = "com.mtc.mina_lily_bridge.START_LISTENING"
         const val ACTION_PAUSE_LISTENING = "com.mtc.mina_lily_bridge.PAUSE_LISTENING"
@@ -387,6 +389,10 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
 
         @Volatile
         var isAutoShutdownCountdownVisible: Boolean = false
+            private set
+
+        @Volatile
+        var suppressedNoiseCount: Int = 0
             private set
 
         fun markUserActivity(reason: String = "") {
@@ -2504,6 +2510,11 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
         var zeroTxRevivesWithoutTts = 0
         var lastPostTtsReviveMs = 0L
         var revivesInCurrentSession = 0
+        var lastConversationActivityMs = 0L
+        var initialSessionChatSig = ""
+        var lastObservedChatSig = ""
+        var lastSuppressedChatSig = ""
+        var lastQuietSleepTriggerMs = 0L
 
         fun resetPostTtsTracker(resetSession: Boolean) {
             lastTrafficSampleMs = 0L
@@ -2521,6 +2532,9 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                 revivesInCurrentSession = 0
                 lastWsHasEst443 = true
                 lilyTxRateBps = 0L
+                lastConversationActivityMs = System.currentTimeMillis()
+                initialSessionChatSig = MinaPowerAccessibilityService.scanActiveLilyChat()?.signature ?: ""
+                lastObservedChatSig = initialSessionChatSig
             }
         }
 
@@ -2691,6 +2705,7 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
 
                                 val receivingTtsAudio = !ownMusicPlaying && rxDelta >= 1_500L
                                 if (!inStartupOrReviveGrace && (lilySpeakingTts || receivingTtsAudio)) {
+                                    lastConversationActivityMs = now
                                     ttsEndedAtMs = 0L
                                     postTtsTxBaseline = -1L
                                     zeroTxSinceMs = 0L
@@ -2704,7 +2719,72 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                                             Log.i(TAG, "Lily real TTS turn detected (speaking=$lilySpeakingTts, rxAccum=${turnRxAccum}B)")
                                         }
                                     }
-                                } else {
+                                }
+
+                                // v1.4.1: Bộ lọc chống ảo giác phụ đề YouTube (La La School / subscribe / Ghiền Mì Gõ...)
+                                // & chặn câu tự phát "Có lẽ bạn đang bận, khi nào cần thì gọi Thỏ Khờ..."!
+                                if (!inStartupOrReviveGrace && !MinaPowerAccessibilityService.isVipSwitchInProgress()) {
+                                    val chatScan = MinaPowerAccessibilityService.scanActiveLilyChat()
+                                    if (chatScan != null) {
+                                        val isNewBubble = chatScan.signature.isNotEmpty() && chatScan.signature != initialSessionChatSig
+                                        val shouldSuppress = isNewBubble &&
+                                            chatScan.signature != lastSuppressedChatSig &&
+                                            (chatScan.isHallucination || chatScan.isIdleFarewell)
+                                        if (shouldSuppress) {
+                                            lastSuppressedChatSig = chatScan.signature
+                                            suppressedNoiseCount++
+                                            val tagReason = if (chatScan.isHallucination) {
+                                                "YouTube hallucination '${chatScan.matchedSnippet}'"
+                                            } else {
+                                                "Idle farewell '${chatScan.matchedSnippet}'"
+                                            }
+                                            Log.w(TAG, "v1.4.1 Guard suppressed $tagReason -> cutting TTS & sleeping quietly!")
+                                            MinaPowerAccessibilityService.suppressUnwantedLilySpeech(
+                                                applicationContext,
+                                                tagReason,
+                                                sleepAfter = true
+                                            )
+                                            lastConversationActivityMs = now
+                                            lastQuietSleepTriggerMs = now
+                                            sawRealTtsThisTurn = false
+                                            turnRxAccum = 0L
+                                            ttsEndedAtMs = 0L
+                                            postTtsTxBaseline = -1L
+                                        } else if (chatScan.signature.isNotEmpty() && chatScan.signature != lastObservedChatSig) {
+                                            lastObservedChatSig = chatScan.signature
+                                            lastConversationActivityMs = now
+                                        } else if (chatScan.isSpeakingUi) {
+                                            lastConversationActivityMs = now
+                                        }
+                                    }
+
+                                    // Tự ngủ êm về gương mặt Thỏ Khờ sau 25 giây im lặng (trước mốc ~55-60s máy chủ Lily tự phát "Có lẽ bạn đang bận...")!
+                                    val quietSleepSec = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                                        .getInt(KEY_QUIET_SLEEP_SEC, DEFAULT_QUIET_SLEEP_SEC)
+                                    if (ownMusicPlaying) {
+                                        lastConversationActivityMs = now
+                                    } else if (quietSleepSec > 0 &&
+                                        !lilySpeakingTts &&
+                                        !receivingTtsAudio &&
+                                        lilyRecording &&
+                                        !MinaPowerAccessibilityService.isLilyDisconnectedOrSleeping() &&
+                                        (now - lastConversationActivityMs >= quietSleepSec * 1_000L) &&
+                                        (now - lastQuietSleepTriggerMs >= 10_000L)
+                                    ) {
+                                        lastQuietSleepTriggerMs = now
+                                        lastConversationActivityMs = now
+                                        Log.i(
+                                            TAG,
+                                            "v1.4.1 Quiet Auto-Sleep (${quietSleepSec}s silence) -> silently returning to Thỏ Khờ Sleep Face (no 'Có lẽ bạn đang bận'!)"
+                                        )
+                                        MinaPowerAccessibilityService.enterThoKhoSleepMode(
+                                            applicationContext,
+                                            "Quiet idle ${quietSleepSec}s"
+                                        )
+                                    }
+                                }
+
+                                if (!(!inStartupOrReviveGrace && (lilySpeakingTts || receivingTtsAudio))) {
                                     ttsActiveSinceMs = 0L
                                     val canEvaluateStall =
                                         !inStartupOrReviveGrace &&

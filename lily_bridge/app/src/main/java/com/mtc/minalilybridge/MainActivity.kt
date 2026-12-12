@@ -418,7 +418,7 @@ class MainActivity : Activity() {
         powerCard.addView(cbBat)
 
         val tvPowerDesc = TextView(this).apply {
-            text = "• Mặt ngủ tự hạ sáng 4% sau 20s + nhả servo cổ + ngủ Wi-Fi PSM\n• Tự tắt đèn nền 0% sau 2p rảnh (vẫn nghe \"Hi Thỏ Khờ\") • Pin ≤8% tự tắt"
+            text = "• Im lặng 25s tự ngủ êm (bỏ câu 'đang bận') • Chặn ảo giác YouTube\n• Mặt ngủ hạ sáng 4% sau 20s + nhả servo + Wi-Fi PSM • Tắt nền 2p • Pin ≤8% tự tắt"
             textSize = 8.6f
             setTextColor(Color.parseColor("#94A3B8"))
         }
@@ -759,7 +759,7 @@ class MainActivity : Activity() {
 
         // 6. Chân trang địa chỉ MCP gắn vào Lily
         val tvMcpInfo = TextView(this).apply {
-            text = "Link MCP gắn vào Lily v1.4.0 (🐰 Thỏ Khờ của chị Mina kute dễ thương xinh đẹp):\n" +
+            text = "Link MCP gắn vào Lily v1.4.1 (🐰 Thỏ Khờ của chị Mina kute dễ thương xinh đẹp):\n" +
                 "• Đổi giọng VIP Mỏ Hỗn: http://127.0.0.1:${MinaLocalMcpServer.PORT}/vip/mo_hon\n" +
                 "• Quay về Thỏ Khờ: http://127.0.0.1:${MinaLocalMcpServer.PORT}/vip/tho_kho\n" +
                 "• Nhân vật & 18 Gia sư: http://127.0.0.1:${MinaLocalMcpServer.PORT}/tutor\n" +
