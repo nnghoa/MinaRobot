@@ -567,6 +567,124 @@ class MinaPowerAccessibilityService : AccessibilityService() {
         }
 
         /**
+         * Tự động mở hộp thoại Tắt nguồn Android (`GLOBAL_ACTION_POWER_DIALOG`) và tự bấm nút "Tắt nguồn" / "Power off"
+         * (kèm tự xác nhận bước 2 nếu Android hiện hộp thoại "OK / Tắt nguồn").
+         * Hoạt động 100% không cần Root — dùng cho tính năng Tự tắt máy sau 10 phút không dùng hoặc pin yếu <= 8%.
+         */
+        fun performAutoSystemPowerOff(onResult: ((Boolean) -> Unit)? = null) {
+            val svc = instanceRef?.get()
+            if (svc == null) {
+                Log.w(TAG, "performAutoSystemPowerOff: AccessibilityService not connected")
+                onResult?.invoke(false)
+                return
+            }
+            val opened = openSystemPowerDialog()
+            if (!opened) {
+                onResult?.invoke(false)
+                return
+            }
+            val attempts = longArrayOf(850L, 1_650L, 2_500L)
+            var clicked = false
+            for ((idx, delayMs) in attempts.withIndex()) {
+                mainHandler.postDelayed({
+                    if (clicked) return@postDelayed
+                    val ok = findAndClickPowerOffButton(svc, isConfirmStep = false)
+                    if (ok) {
+                        clicked = true
+                        Log.i(TAG, "performAutoSystemPowerOff: clicked Power Off button at attempt #${idx + 1}")
+                        // Kiểm tra thêm bước xác nhận 2 ("OK" / "Tắt nguồn") nếu ROM Android 8.1 hiện dialog xác nhận
+                        mainHandler.postDelayed({
+                            findAndClickPowerOffButton(svc, isConfirmStep = true)
+                        }, 850L)
+                        mainHandler.postDelayed({
+                            findAndClickPowerOffButton(svc, isConfirmStep = true)
+                        }, 1_650L)
+                        onResult?.invoke(true)
+                    } else if (idx == attempts.lastIndex) {
+                        Log.w(TAG, "performAutoSystemPowerOff: could not find Power Off button in system dialog")
+                        onResult?.invoke(false)
+                    }
+                }, delayMs)
+            }
+        }
+
+        private fun collectAllWindowRoots(svc: AccessibilityService): List<AccessibilityNodeInfo> {
+            val roots = ArrayList<AccessibilityNodeInfo>()
+            try {
+                val active = svc.rootInActiveWindow
+                if (active != null) roots.add(active)
+            } catch (_: Throwable) {
+            }
+            try {
+                val wins = svc.windows
+                if (wins != null) {
+                    for (w in wins) {
+                        val r = w.root ?: continue
+                        if (roots.none { it == r }) roots.add(r)
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+            return roots
+        }
+
+        private fun findAndClickPowerOffButton(svc: AccessibilityService, isConfirmStep: Boolean): Boolean {
+            val roots = collectAllWindowRoots(svc)
+            val primaryTargets = listOf("tắt nguồn", "tat nguon", "power off", "shut down", "shutdown", "关机")
+            val confirmTargets = listOf("ok", "đồng ý", "dong y", "xác nhận", "xac nhan", "tắt nguồn", "power off", "确定", "confirm")
+            val excluded = listOf("khởi động", "khoi dong", "restart", "reboot", "chụp", "screenshot", "máy bay", "airplane", "hủy", "huỷ", "cancel", "khẩn cấp", "emergency")
+
+            fun scan(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+                if (node == null) return null
+                val rawTxt = (node.text?.toString() ?: "").trim()
+                val rawDesc = (node.contentDescription?.toString() ?: "").trim()
+                val combined = "$rawTxt $rawDesc".trim().lowercase()
+                if (combined.isNotEmpty() && excluded.none { combined.contains(it) }) {
+                    val matched = if (!isConfirmStep) {
+                        primaryTargets.any { combined.contains(it) }
+                    } else {
+                        confirmTargets.any { combined == it || combined.contains("tắt nguồn") || combined.contains("power off") }
+                    }
+                    if (matched) {
+                        val pkg = node.packageName?.toString() ?: ""
+                        // Tránh bấm nhầm nút trong chính app MinaLilyBridge
+                        if (pkg != svc.packageName) {
+                            return node
+                        }
+                    }
+                }
+                for (i in 0 until node.childCount) {
+                    val found = scan(node.getChild(i))
+                    if (found != null) return found
+                }
+                return null
+            }
+
+            for (root in roots) {
+                val target = scan(root) ?: continue
+                var clickable: AccessibilityNodeInfo? = target
+                while (clickable != null && !clickable.isClickable) {
+                    clickable = clickable.parent
+                }
+                val viaAction = if (clickable != null) {
+                    try { clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK) } catch (_: Throwable) { false }
+                } else {
+                    false
+                }
+                if (viaAction) {
+                    Log.i(TAG, "PowerDialog(${if (isConfirmStep) "confirm" else "primary"}) ACTION_CLICK -> '${target.text}'")
+                    return true
+                }
+                val viaGesture = tapNodeBounds(svc, clickable ?: target, -1f, -1f)
+                if (viaGesture) {
+                    Log.i(TAG, "PowerDialog(${if (isConfirmStep) "confirm" else "primary"}) gesture tap -> '${target.text}'")
+                    return true
+                }
+            }
+            return false
+        }
+
+        /**
          * Đánh thức & tự phục hồi kết nối Lily VIP 100% khi gọi "Hi Thỏ Khờ / Thỏ Khờ ơi / Chào Thỏ Khờ":
          * 1. Nếu đang bận chuyển trợ lý VIP -> bỏ qua.
          * 2. Nếu đang mở trình đơn điều hướng (≡ Drawer) -> chạm chính xác "Cuộc trò chuyện" rồi bấm "Kết nối".

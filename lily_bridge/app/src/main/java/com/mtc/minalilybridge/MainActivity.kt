@@ -43,6 +43,9 @@ class MainActivity : Activity() {
     private lateinit var tvActiveTutor: TextView
     private lateinit var tvActiveSubtitle: TextView
     private lateinit var cbEnableKws: CheckBox
+    private val brightnessButtons = LinkedHashMap<Int, Button>()
+    private val autoShutdownButtons = LinkedHashMap<Int, Button>()
+    private var cbOnlyOnBattery: CheckBox? = null
     private val tutorButtons = LinkedHashMap<String, Pair<TutorProfile, Button>>()
 
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -305,6 +308,124 @@ class MainActivity : Activity() {
         )
         root.addView(
             activeCard,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(5)
+            }
+        )
+
+        // 2a. Thẻ Tiết kiệm pin & Độ sáng màn hình (v1.4.0)
+        val powerCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = roundedBg(Color.parseColor("#1E293B"), Color.parseColor("#0D9488"), radiusDp = 7)
+        }
+        val tvPowerHeader = TextView(this).apply {
+            text = "🔋 Tiết kiệm pin & Độ sáng màn hình (v1.4.0)"
+            textSize = 10.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#5EEAD4"))
+        }
+        powerCard.addView(tvPowerHeader)
+
+        val rowBri = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val briSpecs = listOf(Pair("🌙 Tối 15%", 15), Pair("🌤 Vừa 45%", 45), Pair("☀ Sáng 85%", 85))
+        for ((idx, spec) in briSpecs.withIndex()) {
+            val btn = Button(this).apply {
+                text = spec.first
+                textSize = 9.2f
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                setPadding(dp(3), dp(2), dp(3), dp(2))
+                minHeight = 0
+                minimumHeight = 0
+                setOnClickListener {
+                    val intent = Intent(this@MainActivity, MinaBridgeService::class.java).apply {
+                        action = MinaBridgeService.ACTION_SET_BRIGHTNESS
+                        putExtra("brightness_percent", spec.second)
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+                    prefs.edit().putInt(MinaBridgeService.KEY_BRIGHTNESS_PERCENT, spec.second).apply()
+                    Toast.makeText(this@MainActivity, "Đã chỉnh độ sáng ${spec.second}%", Toast.LENGTH_SHORT).show()
+                    refreshStatusViews()
+                }
+            }
+            brightnessButtons[spec.second] = btn
+            rowBri.addView(btn, LinearLayout.LayoutParams(0, dp(26), 1f).apply {
+                if (idx < briSpecs.size - 1) rightMargin = dp(4)
+            })
+        }
+        powerCard.addView(
+            rowBri,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(4)
+            }
+        )
+
+        val tvAutoOffLabel = TextView(this).apply {
+            text = "⏱ Tự tắt máy khi không dùng đến:"
+            textSize = 9.5f
+            setTextColor(Color.parseColor("#CBD5E1"))
+        }
+        powerCard.addView(
+            tvAutoOffLabel,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(5)
+            }
+        )
+
+        val rowAutoOff = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val autoSpecs = listOf(Pair("Tắt", 0), Pair("5p", 5), Pair("10p", 10), Pair("15p", 15), Pair("30p", 30))
+        for ((idx, spec) in autoSpecs.withIndex()) {
+            val btn = Button(this).apply {
+                text = spec.first
+                textSize = 9.2f
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                setPadding(dp(2), dp(2), dp(2), dp(2))
+                minHeight = 0
+                minimumHeight = 0
+                setOnClickListener {
+                    prefs.edit().putInt(MinaBridgeService.KEY_AUTO_SHUTDOWN_MINUTES, spec.second).apply()
+                    sendServiceAction(MinaBridgeService.ACTION_UPDATE_POWER_POLICY)
+                    val msg = if (spec.second > 0) "Tự tắt máy sau ${spec.second} phút không dùng" else "Đã tắt hẹn giờ tự tắt máy"
+                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                    refreshStatusViews()
+                }
+            }
+            autoShutdownButtons[spec.second] = btn
+            rowAutoOff.addView(btn, LinearLayout.LayoutParams(0, dp(25), 1f).apply {
+                if (idx < autoSpecs.size - 1) rightMargin = dp(3)
+            })
+        }
+        powerCard.addView(
+            rowAutoOff,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(3)
+            }
+        )
+
+        val cbBat = CheckBox(this).apply {
+            text = "Chỉ tự tắt khi đang dùng pin (không tắt lúc cắm sạc)"
+            textSize = 9.3f
+            setTextColor(Color.parseColor("#E2E8F0"))
+            isChecked = prefs.getBoolean(MinaBridgeService.KEY_AUTO_SHUTDOWN_ONLY_BATTERY, true)
+            setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean(MinaBridgeService.KEY_AUTO_SHUTDOWN_ONLY_BATTERY, isChecked).apply()
+                sendServiceAction(MinaBridgeService.ACTION_UPDATE_POWER_POLICY)
+            }
+        }
+        cbOnlyOnBattery = cbBat
+        powerCard.addView(cbBat)
+
+        val tvPowerDesc = TextView(this).apply {
+            text = "• Mặt ngủ tự hạ sáng 4% sau 20s + nhả servo cổ + ngủ Wi-Fi PSM\n• Tự tắt đèn nền 0% sau 2p rảnh (vẫn nghe \"Hi Thỏ Khờ\") • Pin ≤8% tự tắt"
+            textSize = 8.6f
+            setTextColor(Color.parseColor("#94A3B8"))
+        }
+        powerCard.addView(tvPowerDesc)
+
+        root.addView(
+            powerCard,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(5)
             }
@@ -638,7 +759,7 @@ class MainActivity : Activity() {
 
         // 6. Chân trang địa chỉ MCP gắn vào Lily
         val tvMcpInfo = TextView(this).apply {
-            text = "Link MCP gắn vào Lily v1.3.9 (🐰 Thỏ Khờ của chị Mina kute dễ thương xinh đẹp):\n" +
+            text = "Link MCP gắn vào Lily v1.4.0 (🐰 Thỏ Khờ của chị Mina kute dễ thương xinh đẹp):\n" +
                 "• Đổi giọng VIP Mỏ Hỗn: http://127.0.0.1:${MinaLocalMcpServer.PORT}/vip/mo_hon\n" +
                 "• Quay về Thỏ Khờ: http://127.0.0.1:${MinaLocalMcpServer.PORT}/vip/tho_kho\n" +
                 "• Nhân vật & 18 Gia sư: http://127.0.0.1:${MinaLocalMcpServer.PORT}/tutor\n" +
@@ -688,5 +809,30 @@ class MainActivity : Activity() {
                 btn.alpha = 0.92f
             }
         }
+
+        val curBri = prefs.getInt(MinaBridgeService.KEY_BRIGHTNESS_PERCENT, MinaBridgeService.DEFAULT_BRIGHTNESS_PERCENT)
+        for ((pct, btn) in brightnessButtons) {
+            val sel = kotlin.math.abs(curBri - pct) <= 10
+            btn.background = roundedBg(
+                if (sel) Color.parseColor("#0284C7") else Color.parseColor("#334155"),
+                if (sel) Color.WHITE else Color.TRANSPARENT,
+                strokeDp = 1,
+                radiusDp = 6
+            )
+            btn.typeface = if (sel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        }
+
+        val curAuto = prefs.getInt(MinaBridgeService.KEY_AUTO_SHUTDOWN_MINUTES, MinaBridgeService.DEFAULT_AUTO_SHUTDOWN_MINUTES)
+        for ((minVal, btn) in autoShutdownButtons) {
+            val sel = (curAuto == minVal)
+            btn.background = roundedBg(
+                if (sel) Color.parseColor("#0D9488") else Color.parseColor("#334155"),
+                if (sel) Color.WHITE else Color.TRANSPARENT,
+                strokeDp = 1,
+                radiusDp = 6
+            )
+            btn.typeface = if (sel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        }
+        cbOnlyOnBattery?.isChecked = prefs.getBoolean(MinaBridgeService.KEY_AUTO_SHUTDOWN_ONLY_BATTERY, true)
     }
 }

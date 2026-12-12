@@ -46,7 +46,10 @@ class MinaLocalMcpServer(
     val musicLibrary: MinaMusicLibrary,
     private val onPowerSave: () -> String,
     private val onScreenOff: () -> String,
-    private val onPowerOff: () -> String
+    private val onPowerOff: () -> String,
+    private val onSetBrightness: (Int) -> String = { "OK" },
+    private val onAutoShutdownNow: (String, Int) -> String = { _, _ -> "OK" },
+    private val onCancelAutoShutdown: () -> String = { "OK" }
 ) {
     companion object {
         private const val TAG = "MinaLocalMcp"
@@ -308,7 +311,7 @@ class MinaLocalMcpServer(
                         val info = JSONObject()
                             .put("status", "ok")
                             .put("service", "MinaLilyBridge")
-                            .put("version", "1.3.9")
+                            .put("version", "1.4.0")
                             .put("robotName", MinaTutorCatalog.ROBOT_NAME)
                             .put("ownerName", MinaTutorCatalog.OWNER_NAME)
                             .put("mcpEndpoint", "http://127.0.0.1:$PORT/mcp")
@@ -336,6 +339,16 @@ class MinaLocalMcpServer(
                             .put("musicGenre", musicLibrary.currentGenre)
                             .put("musicGenresCount", MinaMusicLibrary.categories.size)
                             .put("powerDialogReady", MinaPowerAccessibilityService.isConnected())
+                            .put("brightnessPercent", prefs.getInt(MinaBridgeService.KEY_BRIGHTNESS_PERCENT, MinaBridgeService.DEFAULT_BRIGHTNESS_PERCENT))
+                            .put("canWriteSettings", Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.System.canWrite(appContext))
+                            .put("autoShutdownMinutes", prefs.getInt(MinaBridgeService.KEY_AUTO_SHUTDOWN_MINUTES, MinaBridgeService.DEFAULT_AUTO_SHUTDOWN_MINUTES))
+                            .put("autoShutdownOnlyOnBattery", prefs.getBoolean(MinaBridgeService.KEY_AUTO_SHUTDOWN_ONLY_BATTERY, true))
+                            .put("autoScreenOffSec", prefs.getInt(MinaBridgeService.KEY_AUTO_SCREEN_OFF_SEC, MinaBridgeService.DEFAULT_AUTO_SCREEN_OFF_SEC))
+                            .put("lowBatteryShutdownPct", prefs.getInt(MinaBridgeService.KEY_LOW_BATTERY_SHUTDOWN_PCT, MinaBridgeService.DEFAULT_LOW_BATTERY_SHUTDOWN_PCT))
+                            .put("idleSeconds", MinaBridgeService.lastIdleSeconds)
+                            .put("sleepFaceDimmed", MinaBridgeService.isSleepFaceDimmed)
+                            .put("blackoutVisible", MinaBridgeService.isBlackoutVisible)
+                            .put("autoShutdownCountdownVisible", MinaBridgeService.isAutoShutdownCountdownVisible)
                             .put("wifiHighPerfLocked", MinaBridgeService.wifiHighPerfLocked)
                             .put("wifiSsid", wInfo?.ssid?.trim('"') ?: "")
                             .put("wifiBssid", wInfo?.bssid ?: "")
@@ -605,11 +618,51 @@ window["ai_edge_gallery_get_result"] = async function(data) {
     }
 
     private fun handleHttpPowerQuery(pathCmd: String, q: Map<String, String>, bodyStr: String): String {
-        val raw = pathCmd.ifBlank {
+        val explicitRaw = pathCmd.ifBlank {
             extractQueryParam(q, bodyStr, listOf("action", "cmd", "power", "q", "query", "text"))
         }
+        val raw = if (explicitRaw.isBlank()) {
+            MinaPowerAccessibilityService.readLatestUserUtterance()
+        } else {
+            explicitRaw
+        }
         val norm = MinaTutorCatalog.normalize(raw)
+        val prefs = appContext.getSharedPreferences(MinaBridgeService.PREFS_NAME, Context.MODE_PRIVATE)
         val msg = when {
+            norm.contains("cancel_shutdown") || norm.contains("huy tat") -> {
+                onCancelAutoShutdown()
+            }
+            norm.contains("auto_shutdown_now") -> {
+                val sec = (q["sec"]?.toIntOrNull() ?: 15).coerceIn(3, 60)
+                onAutoShutdownNow("Kiểm thử đếm ngược tự tắt nguồn", sec)
+            }
+            norm.contains("auto_shutdown") -> {
+                val min = q["min"]?.toIntOrNull()?.coerceIn(0, 120)
+                val onlyBat = q["only_battery"]?.let { it == "1" || it.equals("true", ignoreCase = true) }
+                val ed = prefs.edit()
+                if (min != null) ed.putInt(MinaBridgeService.KEY_AUTO_SHUTDOWN_MINUTES, min)
+                if (onlyBat != null) ed.putBoolean(MinaBridgeService.KEY_AUTO_SHUTDOWN_ONLY_BATTERY, onlyBat)
+                ed.apply()
+                MinaBridgeService.markUserActivity("HTTP /power/auto_shutdown")
+                val curM = prefs.getInt(MinaBridgeService.KEY_AUTO_SHUTDOWN_MINUTES, MinaBridgeService.DEFAULT_AUTO_SHUTDOWN_MINUTES)
+                val curB = prefs.getBoolean(MinaBridgeService.KEY_AUTO_SHUTDOWN_ONLY_BATTERY, true)
+                "Hẹn giờ tự tắt máy: ${if (curM > 0) "$curM phút" else "Tắt"} (${if (curB) "chỉ khi dùng pin" else "cả khi cắm sạc"})."
+            }
+            norm.contains("brightness_down") || norm.contains("giam do sang") || norm.contains("toi hon") || norm.contains("ha sang") -> {
+                val cur = prefs.getInt(MinaBridgeService.KEY_BRIGHTNESS_PERCENT, MinaBridgeService.DEFAULT_BRIGHTNESS_PERCENT)
+                val next = (cur - 20).coerceAtLeast(15)
+                onSetBrightness(next)
+            }
+            norm.contains("brightness_up") || norm.contains("tang do sang") || norm.contains("sang hon") -> {
+                val cur = prefs.getInt(MinaBridgeService.KEY_BRIGHTNESS_PERCENT, MinaBridgeService.DEFAULT_BRIGHTNESS_PERCENT)
+                val next = (cur + 25).coerceAtMost(95)
+                onSetBrightness(next)
+            }
+            norm.contains("brightness") || norm.contains("do sang") -> {
+                val digits = Regex("(\\d{1,3})").find(raw)?.groupValues?.get(1)?.toIntOrNull()
+                val level = q["level"]?.toIntOrNull() ?: digits ?: MinaBridgeService.DEFAULT_BRIGHTNESS_PERCENT
+                onSetBrightness(level)
+            }
             norm.contains("sleep_tho_kho") || norm.contains("sleep tho kho") || norm.contains("ngu tho kho") -> {
                 mainHandler.postDelayed({
                     MinaPowerAccessibilityService.enterThoKhoSleepMode(appContext, "Manual /power/sleep_tho_kho")

@@ -47,6 +47,7 @@ class LilyHomeActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var inSleepMode = false
     private var learningVoice = false
+    private var isDimmed = false
     private var tvClock: TextView? = null
     private var tvZzz: TextView? = null
     private var tvHint: TextView? = null
@@ -62,7 +63,34 @@ class LilyHomeActivity : Activity() {
             val zFrames = arrayOf("z", "z  z", "z  z  z", "   z  z  Z")
             tvZzz?.text = zFrames[zzzFrame % zFrames.size]
             zzzFrame++
-            handler.postDelayed(this, 1200L)
+            // Khi đã hạ sáng tiết kiệm pin, giãn nhịp vẽ lại xuống 10 giây để giảm wake GPU/SurfaceFlinger
+            handler.postDelayed(this, if (isDimmed) 10_000L else 1_500L)
+        }
+    }
+
+    private fun applySleepWindowBrightness(dim: Boolean) {
+        isDimmed = dim
+        MinaBridgeService.isSleepFaceDimmed = dim
+        try {
+            val lp = window.attributes
+            lp.screenBrightness = if (dim) 0.04f else android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            window.attributes = lp
+            if (dim) {
+                tvEyes?.alpha = 0.45f
+                tvClock?.alpha = 0.45f
+                tvZzz?.alpha = 0.40f
+                tvHint?.alpha = 0.30f
+                btnLearnVoice?.alpha = 0.35f
+            } else {
+                tvEyes?.alpha = 1.0f
+                tvClock?.alpha = 1.0f
+                tvZzz?.alpha = 1.0f
+                tvHint?.alpha = 1.0f
+                btnLearnVoice?.alpha = 1.0f
+            }
+            Log.i(TAG, "SleepFace brightness -> ${if (dim) "DIMMED (4%)" else "SYSTEM NORMAL"}")
+        } catch (e: Throwable) {
+            Log.w(TAG, "applySleepWindowBrightness warning: ${e.message}")
         }
     }
 
@@ -80,6 +108,8 @@ class LilyHomeActivity : Activity() {
     override fun onDestroy() {
         inSleepMode = false
         isSleepFaceActive = false
+        isDimmed = false
+        MinaBridgeService.isSleepFaceDimmed = false
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
@@ -206,7 +236,25 @@ class LilyHomeActivity : Activity() {
         root.addView(bottomBar)
 
         setContentView(root)
+        applySleepWindowBrightness(dim = false)
         handler.post(sleepTickRunnable)
+
+        // Tiết kiệm pin: nhả lực giữ mô-tơ cổ servo ngay khi vào gương mặt ngủ & tự hạ độ sáng xuống 4% sau 20 giây!
+        handler.postDelayed({
+            if (inSleepMode && !isFinishing) {
+                try {
+                    if (!VisbotMotorController.isInitialized) VisbotMotorController.init(applicationContext)
+                    VisbotMotorController.releaseServos()
+                    Log.i(TAG, "SleepFace: released neck servos to save battery")
+                } catch (_: Throwable) {
+                }
+            }
+        }, 1_800L)
+        handler.postDelayed({
+            if (inSleepMode && !isFinishing && !learningVoice) {
+                applySleepWindowBrightness(dim = true)
+            }
+        }, 20_000L)
 
         // Dọn sạch tiến trình Lily ở nền (450ms & 1200ms) để giải phóng 100% AudioRecord & AudioTrack rò rỉ
         handler.postDelayed({ killLilyBg("450ms") }, 450L)
@@ -241,6 +289,8 @@ class LilyHomeActivity : Activity() {
     private fun startVoiceLearningOnSleepFace() {
         if (learningVoice || !inSleepMode) return
         learningVoice = true
+        MinaBridgeService.markUserActivity("Học giọng trên màn hình ngủ")
+        applySleepWindowBrightness(dim = false)
         tvEyes?.text = "◉      ◉"
         tvEyes?.setTextColor(Color.parseColor("#22C55E"))
         tvHint?.text = "🎙️ Sau tiếng bíp hãy nói rõ: \"Hi Thỏ Khờ\" (3 giây)..."
@@ -284,6 +334,9 @@ class LilyHomeActivity : Activity() {
     private fun wakeLilyFromSleepFace() {
         inSleepMode = false
         isSleepFaceActive = false
+        MinaBridgeService.isSleepFaceDimmed = false
+        MinaBridgeService.markUserActivity("Chạm gương mặt ngủ Thỏ Khờ")
+        applySleepWindowBrightness(dim = false)
         handler.removeCallbacksAndMessages(null)
         try {
             val svc = Intent(this, MinaBridgeService::class.java)

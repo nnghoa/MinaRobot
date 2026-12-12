@@ -1,6 +1,7 @@
 package com.mtc.minalilybridge
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -77,6 +78,17 @@ class MinaBridgeService : Service() {
         const val KEY_AUTO_OPEN_LILY_ON_TUTOR = "auto_open_lily_on_tutor"
         const val KEY_AUTO_LAUNCH_LILY_BOOT = "auto_launch_lily_boot"
         const val KEY_SHOW_FLOATING_PILL = "show_floating_power_pill"
+        const val KEY_BRIGHTNESS_PERCENT = "screen_brightness_percent"
+        const val KEY_BRIGHTNESS_MIGRATED_V140 = "brightness_migrated_v140"
+        const val KEY_AUTO_SHUTDOWN_MINUTES = "auto_shutdown_minutes"
+        const val KEY_AUTO_SHUTDOWN_ONLY_BATTERY = "auto_shutdown_only_battery"
+        const val KEY_AUTO_SCREEN_OFF_SEC = "auto_screen_off_sec"
+        const val KEY_LOW_BATTERY_SHUTDOWN_PCT = "low_battery_shutdown_pct"
+
+        const val DEFAULT_BRIGHTNESS_PERCENT = 45
+        const val DEFAULT_AUTO_SHUTDOWN_MINUTES = 10
+        const val DEFAULT_AUTO_SCREEN_OFF_SEC = 120
+        const val DEFAULT_LOW_BATTERY_SHUTDOWN_PCT = 8
 
         const val ACTION_START_LISTENING = "com.mtc.mina_lily_bridge.START_LISTENING"
         const val ACTION_PAUSE_LISTENING = "com.mtc.mina_lily_bridge.PAUSE_LISTENING"
@@ -93,6 +105,10 @@ class MinaBridgeService : Service() {
         const val ACTION_TOGGLE_LILY_MENU = "com.mtc.mina_lily_bridge.TOGGLE_LILY_MENU"
         const val ACTION_MUSIC_CMD = "com.mtc.mina_lily_bridge.MUSIC_CMD"
         const val ACTION_UPDATE_FLOATING_PILL = "com.mtc.mina_lily_bridge.UPDATE_FLOATING_PILL"
+        const val ACTION_SET_BRIGHTNESS = "com.mtc.mina_lily_bridge.SET_BRIGHTNESS"
+        const val ACTION_UPDATE_POWER_POLICY = "com.mtc.mina_lily_bridge.UPDATE_POWER_POLICY"
+        const val ACTION_TRIGGER_AUTO_SHUTDOWN = "com.mtc.mina_lily_bridge.TRIGGER_AUTO_SHUTDOWN"
+        const val ACTION_CANCEL_AUTO_SHUTDOWN = "com.mtc.mina_lily_bridge.CANCEL_AUTO_SHUTDOWN"
         const val ACTION_UI_UPDATE = "com.mtc.mina_lily_bridge.UI_UPDATE"
 
         const val LILY_PKG = "com.sensornotes.xiaozhi"
@@ -354,6 +370,33 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
         var wifiHighPerfLocked: Boolean = false
             private set
 
+        @Volatile
+        var isSleepFaceDimmed: Boolean = false
+
+        @Volatile
+        var currentBrightnessPercent: Int = DEFAULT_BRIGHTNESS_PERCENT
+            private set
+
+        @Volatile
+        var lastUserActivityMs: Long = System.currentTimeMillis()
+            private set
+
+        @Volatile
+        var lastIdleSeconds: Long = 0L
+            private set
+
+        @Volatile
+        var isAutoShutdownCountdownVisible: Boolean = false
+            private set
+
+        fun markUserActivity(reason: String = "") {
+            lastUserActivityMs = System.currentTimeMillis()
+            lastIdleSeconds = 0L
+            if (reason.isNotBlank()) {
+                Log.d(TAG, "markUserActivity: $reason")
+            }
+        }
+
         // Bộ lọc thông cao Butterworth bậc 2 (fc = 200Hz @ 16kHz, Q = 0.7071):
         // Triệt tiêu mạnh tiếng ồn quạt/máy lạnh/ù bàn 50–150Hz (-12..-24dB) mà giữ nguyên 100% băng giọng người 300–7000Hz!
         class BiquadHpf200 {
@@ -607,14 +650,20 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
     private var floatingPillView: TextView? = null
     private var quickPanelView: View? = null
     private var blackoutOverlayView: View? = null
+    private var shutdownOverlayView: View? = null
+    private var shutdownCountdownRunnable: Runnable? = null
     private var isDeepPowerSaveActive: Boolean = false
+    private var isAutoIdleBlackout: Boolean = false
+    private var lastKnownCharging: Boolean? = null
     private var rotationWatchRegistered = false
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val batteryRefreshRunnable = object : Runnable {
         override fun run() {
             updateFloatingPillText()
-            mainHandler.postDelayed(this, 30_000L)
+            evaluateIdlePowerSaving()
+            syncWifiHighPerfLock()
+            mainHandler.postDelayed(this, 5_000L)
         }
     }
 
@@ -653,6 +702,10 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
 
         val lib = MinaMusicLibrary(applicationContext) {
             mainHandler.post {
+                if (musicLibrary?.isPlaying == true) {
+                    markUserActivity("Music playing")
+                }
+                syncWifiHighPerfLock()
                 updateFloatingPillText()
                 broadcastUiUpdate()
             }
@@ -674,10 +727,35 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
             onPowerOff = {
                 mainHandler.post { performPowerOffFromService() }
                 "Đã mở bảng Tắt nguồn hệ thống."
+            },
+            onSetBrightness = { pct ->
+                mainHandler.post { applyScreenBrightnessPercent(pct, persist = true) }
+                "Đã chỉnh độ sáng màn hình về ${pct.coerceIn(5, 100)}%."
+            },
+            onAutoShutdownNow = { reason, sec ->
+                mainHandler.post { startAutoShutdownCountdown(reason, countdownSec = sec) }
+                "Đang đếm ngược ${sec} giây để tự tắt nguồn ($reason)."
+            },
+            onCancelAutoShutdown = {
+                mainHandler.post { cancelAutoShutdownCountdown() }
+                "Đã hủy hẹn giờ tắt nguồn."
             }
         ).also { it.start() }
 
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_BRIGHTNESS_MIGRATED_V140, false)) {
+            prefs.edit()
+                .putInt(KEY_BRIGHTNESS_PERCENT, DEFAULT_BRIGHTNESS_PERCENT)
+                .putInt(KEY_AUTO_SHUTDOWN_MINUTES, DEFAULT_AUTO_SHUTDOWN_MINUTES)
+                .putBoolean(KEY_AUTO_SHUTDOWN_ONLY_BATTERY, true)
+                .putInt(KEY_AUTO_SCREEN_OFF_SEC, DEFAULT_AUTO_SCREEN_OFF_SEC)
+                .putInt(KEY_LOW_BATTERY_SHUTDOWN_PCT, DEFAULT_LOW_BATTERY_SHUTDOWN_PCT)
+                .putBoolean(KEY_BRIGHTNESS_MIGRATED_V140, true)
+                .apply()
+            Log.i(TAG, "Migrated to v1.4.0 power policy: brightness=45%, autoShutdown=10m (battery only), screenOff=2m")
+        }
+        applyScreenBrightnessPercent(prefs.getInt(KEY_BRIGHTNESS_PERCENT, DEFAULT_BRIGHTNESS_PERCENT), persist = false)
+        markUserActivity("Service onCreate")
         if (!prefs.getBoolean(KEY_KWS_MIGRATED_V122, false)) {
             // Lily v3.1.2 đóng hẳn AudioRecord khi về trạng thái Zzz -> bật KWS "Hi Lily / Lily ơi" mặc định
             // và tự nhường Mic tức thì (< 5ms) mỗi khi Lily đàm thoại!
@@ -732,6 +810,28 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
             }
             ACTION_UPDATE_FLOATING_PILL -> {
                 applyFloatingPillPolicy()
+            }
+            ACTION_SET_BRIGHTNESS -> {
+                val pct = intent.getIntExtra("brightness_percent", DEFAULT_BRIGHTNESS_PERCENT)
+                mainHandler.post {
+                    markUserActivity("Set brightness $pct%")
+                    applyScreenBrightnessPercent(pct, persist = true)
+                }
+            }
+            ACTION_UPDATE_POWER_POLICY -> {
+                markUserActivity("Update power policy")
+                mainHandler.post {
+                    updateFloatingPillText()
+                    broadcastUiUpdate()
+                }
+            }
+            ACTION_TRIGGER_AUTO_SHUTDOWN -> {
+                val reason = intent.getStringExtra("reason") ?: "Tự tắt nguồn tiết kiệm pin"
+                val sec = intent.getIntExtra("countdown_sec", 15).coerceIn(3, 60)
+                mainHandler.post { startAutoShutdownCountdown(reason, countdownSec = sec) }
+            }
+            ACTION_CANCEL_AUTO_SHUTDOWN -> {
+                mainHandler.post { cancelAutoShutdownCountdown() }
             }
             ACTION_MUSIC_CMD -> {
                 val mAct = intent.getStringExtra("music_action") ?: ""
@@ -827,6 +927,7 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
         unregisterRotationWatchers()
         updateLandscapeOverlay(false)
         hideQuickPanel()
+        cancelAutoShutdownCountdown()
         exitBlackoutOverlay()
         removeFloatingPill()
         mcpServer?.stop()
@@ -933,13 +1034,13 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
             val v = View(applicationContext).apply {
                 setBackgroundColor(Color.TRANSPARENT)
                 setOnTouchListener { _, event ->
-                    if (event.actionMasked == MotionEvent.ACTION_OUTSIDE &&
-                        !MainActivity.isInForeground &&
-                        !LilyHomeActivity.isSleepFaceActive
-                    ) {
-                        if (workerRunning.get() && currentState == STATE_LISTENING) {
-                            touchYieldRequested.set(true)
-                            activeQueueLock?.let { lk -> synchronized(lk) { lk.notifyAll() } }
+                    if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                        markUserActivity("Screen touch")
+                        if (!MainActivity.isInForeground && !LilyHomeActivity.isSleepFaceActive) {
+                            if (workerRunning.get() && currentState == STATE_LISTENING) {
+                                touchYieldRequested.set(true)
+                                activeQueueLock?.let { lk -> synchronized(lk) { lk.notifyAll() } }
+                            }
                         }
                     }
                     false
@@ -982,21 +1083,45 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
             }
         } catch (_: Throwable) {
         }
-        try {
-            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            if (wm != null && wifiHighPerfLock?.isHeld != true) {
-                wifiHighPerfLock = wm.createWifiLock(
-                    WifiManager.WIFI_MODE_FULL_HIGH_PERF,
-                    "mina_lily_bridge:wifi_hp"
-                ).apply {
-                    setReferenceCounted(false)
-                    acquire()
+        syncWifiHighPerfLock()
+    }
+
+    /**
+     * Tiết kiệm pin Wi-Fi (v1.4.0):
+     * Chỉ giữ WIFI_MODE_FULL_HIGH_PERF khi đang đàm thoại với Lily VIP (STATE_YIELDED) hoặc đang phát nhạc online.
+     * Khi về Gương mặt ngủ (STATE_LISTENING — KWS offline 100% không cần mạng), nhả WifiLock ngay để chip Wi-Fi
+     * vào chế độ ngủ tiết kiệm điện 802.11 PSM (giảm ~150-200mA dòng chờ!).
+     */
+    @Suppress("DEPRECATION")
+    private fun syncWifiHighPerfLock() {
+        val needHighPerf = (currentState == STATE_YIELDED) || (musicLibrary?.isPlaying == true)
+        if (needHighPerf) {
+            try {
+                val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                if (wm != null && wifiHighPerfLock?.isHeld != true) {
+                    wifiHighPerfLock = wm.createWifiLock(
+                        WifiManager.WIFI_MODE_FULL_HIGH_PERF,
+                        "mina_lily_bridge:wifi_hp"
+                    ).apply {
+                        setReferenceCounted(false)
+                        acquire()
+                    }
+                    wifiHighPerfLocked = wifiHighPerfLock?.isHeld == true
+                    Log.i(TAG, "Acquired WIFI_MODE_FULL_HIGH_PERF lock (active chat/music, held=$wifiHighPerfLocked)")
                 }
-                wifiHighPerfLocked = wifiHighPerfLock?.isHeld == true
-                Log.i(TAG, "Acquired WIFI_MODE_FULL_HIGH_PERF lock (held=$wifiHighPerfLocked)")
+            } catch (t: Throwable) {
+                Log.w(TAG, "acquireWifiLock warning: ${t.message}")
             }
-        } catch (t: Throwable) {
-            Log.w(TAG, "acquireWifiLock warning: ${t.message}")
+        } else {
+            if (wifiHighPerfLock?.isHeld == true) {
+                try {
+                    wifiHighPerfLock?.release()
+                    Log.i(TAG, "Released WIFI_MODE_FULL_HIGH_PERF lock on idle sleep (Wi-Fi PSM enabled to save battery)")
+                } catch (_: Throwable) {
+                }
+            }
+            wifiHighPerfLock = null
+            wifiHighPerfLocked = false
         }
     }
 
@@ -1390,6 +1515,50 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
             }
         )
 
+        // Hàng 1b (v1.4.0): Chỉnh độ sáng màn hình nhanh (15% / 45% / 85%) + Hẹn giờ tự tắt khi dùng pin
+        val prefsPanel = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val curBri = prefsPanel.getInt(KEY_BRIGHTNESS_PERCENT, DEFAULT_BRIGHTNESS_PERCENT)
+        val curAutoMin = prefsPanel.getInt(KEY_AUTO_SHUTDOWN_MINUTES, DEFAULT_AUTO_SHUTDOWN_MINUTES)
+        val rowBright = LinearLayout(applicationContext).apply { orientation = LinearLayout.HORIZONTAL }
+        val brightLevels = listOf(
+            Pair("🌙 15%", 15),
+            Pair("🌤 45%", 45),
+            Pair("☀ 85%", 85)
+        )
+        for ((label, pct) in brightLevels) {
+            val active = kotlin.math.abs(curBri - pct) <= 10
+            rowBright.addView(
+                makeBtn(label, if (active) "#0284C7" else "#334155") {
+                    markUserActivity("Quick brightness $pct%")
+                    applyScreenBrightnessPercent(pct, persist = true)
+                    hideQuickPanel()
+                    Toast.makeText(applicationContext, "Độ sáng màn hình: $pct%", Toast.LENGTH_SHORT).show()
+                },
+                LinearLayout.LayoutParams(0, dp(24), 1f).apply { rightMargin = dp(3) }
+            )
+        }
+        val autoLabel = if (curAutoMin > 0) "⏱ ${curAutoMin}p" else "⏱ Tắt"
+        rowBright.addView(
+            makeBtn(autoLabel, if (curAutoMin > 0) "#0F766E" else "#475569") {
+                val cycle = listOf(10, 15, 30, 5, 0)
+                val nextIdx = (cycle.indexOf(curAutoMin) + 1) % cycle.size
+                val nextMin = cycle[nextIdx]
+                prefsPanel.edit().putInt(KEY_AUTO_SHUTDOWN_MINUTES, nextMin).apply()
+                markUserActivity("Cycle auto shutdown -> $nextMin min")
+                hideQuickPanel()
+                val desc = if (nextMin > 0) "Tự tắt máy sau $nextMin phút không dùng (khi dùng pin)" else "Đã tắt hẹn giờ tự tắt máy"
+                Toast.makeText(applicationContext, desc, Toast.LENGTH_SHORT).show()
+                broadcastUiUpdate()
+            },
+            LinearLayout.LayoutParams(0, dp(24), 1f)
+        )
+        card.addView(
+            rowBright,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(4)
+            }
+        )
+
         // Thanh điều khiển nhạc nếu đang phát
         if (playing) {
             val tvNow = TextView(applicationContext).apply {
@@ -1541,9 +1710,245 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
         }
     }
 
-    private fun enterBlackoutOverlay(deepPowerSave: Boolean) {
+    private fun applyScreenBrightnessPercent(percent: Int, persist: Boolean = true) {
+        val clamped = percent.coerceIn(5, 100)
+        currentBrightnessPercent = clamped
+        if (persist) {
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_BRIGHTNESS_PERCENT, clamped)
+                .apply()
+        }
+        try {
+            val canWrite = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.System.canWrite(applicationContext)
+            if (canWrite) {
+                val cr = contentResolver
+                Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                val rawVal = ((clamped * 255) / 100).coerceIn(10, 255)
+                Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, rawVal)
+                Log.i(TAG, "Applied system screen brightness -> $clamped% (raw=$rawVal/255)")
+            } else {
+                Log.w(TAG, "Cannot write system brightness (WRITE_SETTINGS not granted yet)")
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "applyScreenBrightnessPercent warning: ${t.message}")
+        }
+        broadcastUiUpdate()
+    }
+
+    /**
+     * Bộ quản lý tiết kiệm pin 3 tầng (v1.4.0):
+     * - Tầng 1 (20 giây trên Gương mặt ngủ): LilyHomeActivity tự hạ độ sáng 4% + nhả servo cổ + giãn vẽ 10s + nhả Wi-Fi HighPerf.
+     * - Tầng 2 (2 phút không dùng khi chạy pin, không phát nhạc): Tự phủ lớp màn đen tắt đèn nền LCD (0%), vẫn nghe "Hi Thỏ Khờ".
+     * - Tầng 3 (10 phút không dùng khi chạy pin — hoặc pin yếu <= 8% khi không sạc): Đếm ngược 15 giây rồi tự động TẮT NGUỒN HẲN!
+     */
+    private fun evaluateIdlePowerSaving() {
+        val (lvl, charging) = readBatteryPair()
+        val prevChg = lastKnownCharging
+        lastKnownCharging = charging
+        if (prevChg == true && !charging) {
+            // Vừa rút cáp sạc -> bắt đầu đếm mới từ đầu
+            markUserActivity("Unplugged charger")
+        }
+
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val autoShutdownMin = prefs.getInt(KEY_AUTO_SHUTDOWN_MINUTES, DEFAULT_AUTO_SHUTDOWN_MINUTES)
+        val onlyOnBattery = prefs.getBoolean(KEY_AUTO_SHUTDOWN_ONLY_BATTERY, true)
+        val autoScreenOffSec = prefs.getInt(KEY_AUTO_SCREEN_OFF_SEC, DEFAULT_AUTO_SCREEN_OFF_SEC)
+        val lowBatPct = prefs.getInt(KEY_LOW_BATTERY_SHUTDOWN_PCT, DEFAULT_LOW_BATTERY_SHUTDOWN_PCT)
+
+        val isBusy = (currentState == STATE_YIELDED) ||
+            (musicLibrary?.isPlaying == true) ||
+            MainActivity.isInForeground
+
+        if (isBusy) {
+            markUserActivity("Active chat/music/UI")
+            if (isAutoShutdownCountdownVisible) cancelAutoShutdownCountdown()
+            return
+        }
+
+        if (charging && onlyOnBattery && isAutoShutdownCountdownVisible) {
+            cancelAutoShutdownCountdown()
+        }
+
+        val now = System.currentTimeMillis()
+        val idleSec = ((now - lastUserActivityMs) / 1000L).coerceAtLeast(0L)
+        lastIdleSeconds = idleSec
+
+        // Bảo vệ khẩn cấp chống kiệt chai pin khi pin <= 8% và không cắm sạc
+        if (!charging && lvl in 1..lowBatPct && !isAutoShutdownCountdownVisible) {
+            Log.w(TAG, "Low battery protection triggered (level=$lvl%, threshold=$lowBatPct%) -> starting 15s auto-shutdown")
+            startAutoShutdownCountdown("Pin yếu $lvl% (bảo vệ pin)", countdownSec = 15)
+            return
+        }
+
+        // Tầng 3: Tự tắt máy sau X phút không dùng (mặc định 10 phút, CHỈ khi dùng pin không cắm sạc)
+        if (autoShutdownMin > 0 && (!onlyOnBattery || !charging) && idleSec >= autoShutdownMin * 60L) {
+            if (!isAutoShutdownCountdownVisible) {
+                Log.i(TAG, "Idle ${idleSec}s >= ${autoShutdownMin}m on battery (lvl=$lvl%) -> starting 15s auto-shutdown countdown")
+                startAutoShutdownCountdown("Không dùng trong $autoShutdownMin phút", countdownSec = 15)
+            }
+            return
+        }
+
+        // Tầng 2: Tự tắt đèn nền màn hình (0%) sau 2 phút rảnh khi dùng pin, vẫn giữ nghe "Hi Thỏ Khờ"
+        if (!charging &&
+            autoScreenOffSec > 0 &&
+            idleSec >= autoScreenOffSec &&
+            blackoutOverlayView == null &&
+            !isAutoShutdownCountdownVisible &&
+            LilyHomeActivity.isSleepFaceActive
+        ) {
+            Log.i(TAG, "Idle ${idleSec}s >= ${autoScreenOffSec}s on battery -> Auto Screen Blackout (0% backlight, KWS active)")
+            enterBlackoutOverlay(deepPowerSave = false, autoIdleScreenOff = true)
+        }
+    }
+
+    private fun startAutoShutdownCountdown(reason: String, countdownSec: Int = 15) {
+        if (isAutoShutdownCountdownVisible) return
+        hideQuickPanel()
+        if (blackoutOverlayView != null) {
+            exitBlackoutOverlay(keepUserActivity = false)
+        }
+        if (!canDrawOverlays()) {
+            executeFinalAutoShutdown(reason)
+            return
+        }
+
+        isAutoShutdownCountdownVisible = true
+        try {
+            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 65)
+            tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 180)
+            mainHandler.postDelayed({ try { tg.release() } catch (_: Throwable) {} }, 280L)
+        } catch (_: Throwable) {
+        }
+
+        var remaining = countdownSec.coerceIn(3, 60)
+        val tvMsg = TextView(applicationContext).apply {
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val tvSub = TextView(applicationContext).apply {
+            text = "👆 Chạm màn hình bất kỳ đâu để HỦY"
+            textSize = 10f
+            setTextColor(Color.parseColor("#FDE047"))
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(4), dp(8), dp(8))
+        }
+        val card = LinearLayout(applicationContext).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#F5111827"))
+                setStroke(dp(2), Color.parseColor("#EF4444"))
+            }
+            addView(tvMsg)
+            addView(tvSub)
+        }
+        val cover = FrameLayout(applicationContext).apply {
+            setBackgroundColor(Color.parseColor("#CC000000"))
+            isClickable = true
+            isFocusable = true
+            addView(card, FrameLayout.LayoutParams(dp(280), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+            setOnClickListener {
+                cancelAutoShutdownCountdown()
+                markUserActivity("User tapped to cancel auto-shutdown")
+                Toast.makeText(applicationContext, "Đã hủy tự tắt nguồn — Thỏ Khờ tiếp tục chờ chị Mina!", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        try {
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                overlayWindowType(),
+                WindowManager.LayoutParams.FLAG_FULLSCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                screenBrightness = 0.35f
+                title = "MinaAutoShutdownCountdown"
+            }
+            windowManager.addView(cover, lp)
+            shutdownOverlayView = cover
+        } catch (t: Throwable) {
+            Log.w(TAG, "showAutoShutdownCountdown failed: ${t.message}")
+            isAutoShutdownCountdownVisible = false
+            executeFinalAutoShutdown(reason)
+            return
+        }
+
+        val ticker = object : Runnable {
+            override fun run() {
+                if (!isAutoShutdownCountdownVisible) return
+                if (remaining <= 0) {
+                    executeFinalAutoShutdown(reason)
+                    return
+                }
+                tvMsg.text = "⏻ Thỏ Khờ tự tắt máy sau ${remaining} giây\n($reason)"
+                remaining--
+                mainHandler.postDelayed(this, 1_000L)
+            }
+        }
+        shutdownCountdownRunnable = ticker
+        mainHandler.post(ticker)
+    }
+
+    private fun cancelAutoShutdownCountdown() {
+        isAutoShutdownCountdownVisible = false
+        shutdownCountdownRunnable?.let { mainHandler.removeCallbacks(it) }
+        shutdownCountdownRunnable = null
+        val v = shutdownOverlayView
+        shutdownOverlayView = null
+        if (v != null) {
+            try { windowManager.removeViewImmediate(v) } catch (_: Throwable) {}
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun executeFinalAutoShutdown(reason: String) {
+        Log.w(TAG, "Executing automatic system power off ($reason)")
+        cancelAutoShutdownCountdown()
         hideQuickPanel()
         removeFloatingPill()
+        musicLibrary?.stop()
+        stopWorker()
+        releaseCpuWakeLock()
+        try {
+            if (!VisbotMotorController.isInitialized) VisbotMotorController.init(applicationContext)
+            VisbotMotorController.releaseServos()
+        } catch (_: Throwable) {
+        }
+        try {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            am.killBackgroundProcesses(LILY_PKG)
+        } catch (_: Throwable) {
+        }
+
+        if (MinaPowerAccessibilityService.isConnected()) {
+            MinaPowerAccessibilityService.performAutoSystemPowerOff { clicked ->
+                if (!clicked) {
+                    Log.w(TAG, "Auto power-off dialog click unsuccessful -> falling back to Deep Power Save")
+                    mainHandler.post { enterBlackoutOverlay(deepPowerSave = true) }
+                }
+            }
+        } else {
+            Log.w(TAG, "AccessibilityService not connected -> falling back to Deep Power Save")
+            enterBlackoutOverlay(deepPowerSave = true)
+        }
+    }
+
+    private fun enterBlackoutOverlay(deepPowerSave: Boolean, autoIdleScreenOff: Boolean = false) {
+        hideQuickPanel()
+        removeFloatingPill()
+        isAutoIdleBlackout = autoIdleScreenOff
         if (deepPowerSave) {
             isDeepPowerSaveActive = true
             musicLibrary?.stop()
@@ -1553,16 +1958,16 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
             VisbotMotorController.releaseServos()
             Log.i(TAG, "Entered Deep Power Save mode (WakeLock released + /servo/release)")
         } else {
-            Log.i(TAG, "Entered Screen Blackout mode (keeping background music)")
+            Log.i(TAG, "Entered Screen Blackout mode (autoIdle=$autoIdleScreenOff, keeping KWS/music)")
         }
 
         if (!canDrawOverlays() || blackoutOverlayView != null) return
         try {
             val hint = TextView(applicationContext).apply {
-                text = if (deepPowerSave) {
-                    "💤 Thỏ Khờ đang ngủ tiết kiệm pin\nChạm màn hình để đánh thức Thỏ Khờ nhé chị Mina!"
-                } else {
-                    "🌙 Thỏ Khờ đang phát nhạc tắt màn hình\nChị Mina chạm bất kỳ đâu để sáng lại nhé"
+                text = when {
+                    deepPowerSave -> "💤 Thỏ Khờ đang ngủ tiết kiệm pin\nChạm màn hình để đánh thức Thỏ Khờ nhé chị Mina!"
+                    autoIdleScreenOff -> "🌙 Đã tự tắt đèn nền tiết kiệm pin\nGọi \"Hi Thỏ Khờ\" hoặc chạm màn hình để sáng lại"
+                    else -> "🌙 Thỏ Khờ đang phát nhạc tắt màn hình\nChị Mina chạm bất kỳ đâu để sáng lại nhé"
                 }
                 textSize = 11f
                 setTextColor(Color.parseColor("#CCFFFFFF"))
@@ -1581,7 +1986,7 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
                         Gravity.CENTER
                     )
                 )
-                setOnClickListener { exitBlackoutOverlay() }
+                setOnClickListener { exitBlackoutOverlay(keepUserActivity = true) }
             }
             hint.postDelayed({ hint.animate().alpha(0f).setDuration(600).start() }, 1800L)
 
@@ -1605,8 +2010,12 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
         }
     }
 
-    private fun exitBlackoutOverlay() {
+    private fun exitBlackoutOverlay(keepUserActivity: Boolean = true) {
         isBlackoutVisible = false
+        isAutoIdleBlackout = false
+        if (keepUserActivity) {
+            markUserActivity("Exit blackout overlay")
+        }
         val v = blackoutOverlayView
         blackoutOverlayView = null
         if (v != null) {
@@ -1625,6 +2034,7 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
 
     private fun performPowerOffFromService() {
         hideQuickPanel()
+        cancelAutoShutdownCountdown()
         exitBlackoutOverlay()
         musicLibrary?.stop()
         stopWorker()
@@ -2577,6 +2987,8 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
     @Suppress("DEPRECATION")
     private fun triggerLilyConversation(reason: String) {
         MinaPowerAccessibilityService.markUserWakeNow()
+        markUserActivity("Wake Lily ($reason)")
+        mainHandler.post { cancelAutoShutdownCountdown() }
         val ts = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
         lastTriggerInfo = "$reason lúc $ts"
         applyRotationLockPolicy()
@@ -2665,6 +3077,7 @@ T AO1 K ER1 Z IH1 NG L AY1 :2.5 #0.095 @Thỏ_Khờ_dừng_lại
         val changed = (currentState != newState || statusDetail != detail)
         currentState = newState
         statusDetail = detail
+        syncWifiHighPerfLock()
         if (changed) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.notify(NOTIF_ID, buildNotification(detail))
